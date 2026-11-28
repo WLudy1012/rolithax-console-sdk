@@ -17,6 +17,11 @@ for directory in ("bin", "templates", "spec", "skills"):
 for path in Path(args.native_directory).iterdir():
     if path.name in ("rolithax-schema", "rolithax-schema.exe", "rolithax_schema.dll", "librolithax_schema.so", "librolithax_schema.dylib"):
         files["bin/" + path.name] = path.read_bytes()
+binary = "rolithax-schema-sdk.exe" if (Path(args.native_directory) / "rolithax-schema.exe").is_file() else "rolithax-schema-sdk"
+rust_cli = root / "target" / "release" / binary
+if not rust_cli.is_file():
+    raise SystemExit("Run cargo build --locked --release before bundling")
+files["bin/" + binary] = rust_cli.read_bytes()
 native_licenses = Path(args.native_directory) / "licenses"
 if not native_licenses.is_dir():
     raise SystemExit("Native dependency licenses missing; rebuild the native runtime")

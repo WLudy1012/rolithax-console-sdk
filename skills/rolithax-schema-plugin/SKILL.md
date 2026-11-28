@@ -1,17 +1,22 @@
 ---
 name: rolithax-schema-plugin
-description: Create, validate, replay, package, or review Rolithax Schema plugins and Git sources. Covers SDK 1–3, JSON metadata, native XML controls and media, YAML log rules, sandboxed Lua, typed actions, and instance version checks.
+description: 为 Rolithax Schema 开发、调试和审查 YAML 或 Lua 控制台插件，通过 Rust CLI 回放日志、验证媒体与动作、打包插件和维护 README 插件源。
 ---
 
-# Rolithax Schema 插件
+# Rolithax Schema 插件开发
 
-先读 [格式规范](../../spec/format.md)。处理源发布时再读 [README 源协议](../../spec/repository.md)。本仓库的 Python SDK 必须调用 Launcher 的原生 `rolithax-schema` CLI；缺少原生引擎时先构建并配置 `ROLITHAX_SCHEMA_CLI`，不要复制或模拟另一套解析器。
+从要支持的服务端版本、语言和真实日志入手。把样本来源和预期显示字段写进项目。CLI 版本 0.1.0 和清单里的整数 `sdkVersion` 分别表示工具版本和插件格式。先运行 `rolithax-schema-sdk doctor` 查看目标引擎能力。插件格式与动作约束见 [格式规范](../../spec/format.md)。
 
-- 用 `rolithax-schema-sdk doctor` 确认引擎版本，再用 `init DIR namespace.plugin` 建项目。Lua 使用 `--engine lua`。如需兼容旧宿主，指定 `--sdk-version 2`，不要在旧格式中混用新控件。
-- UI 用 section、row、tabs 和 expander 分组。用 metric、badge、progress 表达日志状态。需要命令输入时选 field、toggle 或 select。图片和视频引用清单里的资产 ID，填写能独立读懂的 label。显示等待、未知和空结果，拒绝把样本写成运行时数据。
-- 先确定服务端或插件版本、语言与稳定日志来源。查官方源码或文档，将对应 commit 和样本来源记入插件 README。合成格式样本与真服测试须分别标注，不能用一个样本宣称覆盖所有发行版本。
-- 日志及 `on_preflight`、`on_action` 结果只更新展示状态。声明具体 action 与输入验证器。文件动作选用实例或 MCDR 根目录别名，宿主机任务引用管理员配置的 taskId。Launcher 负责版本探测、实例授权、逐次确认和热替换。Lua 保持在受限运行时内，不调用网络、文件或进程接口。
-- Lua 每次加载或日志回调限 4 MiB、100000 个 VM/C 库共享工作单位、25 ms。优先使用 string.sub 和普通 find；含量词的模式必须以 ^ 开头且至多一个量词，gmatch 不允许量词。不要通过 pcall、字节码或 C 库循环规避限制；这些入口已关闭或计入预算。YAML 数字捕获最多 32 字节。
-- 用 `check`、`replay`、`pack` 和再次 `check ZIP` 检查候选。准备正常输出、无关聊天、重复事件、颜色或时间前缀、非法输入以及失败预检样本。Lua 回调可用 `replay --events` 输入合成的预检和已确认动作结果。
-- V2 README 填齐仓库及插件的名称、说明、作者、主页与图标，插件还需版本、SDK 版本和许可证。YAML 可列出完整文件集合，Lua 使用已存在的预构建 ZIP URL。变更文件后用 `source-index` 更新摘要，再用 `source-index --check` 验证。
-- 在 Android 与 Windows 检查窄屏、长标签、状态过期与旧版本确认失效。报告已完成的回放、构建、平台实测和未验证范围；发布操作遵循当前用户授权。
+## 从样本到面板
+
+1. 用 `init DIR namespace.plugin` 创建 YAML 项目。需要关联多行事件、处理预检结果或维护派生状态时，用 `--engine lua`。旧宿主可选 `--sdk-version 2`。
+2. 把一组输入放进 `fixtures/logs.txt`，在同目录的 `expected.json` 写出最终字段和值。为语言差异、重复日志、聊天干扰或预检失败建立独立的 `fixtures/<case>/`，每组都写这两个文件。用 `events.json` 注入按顺序到达的预检和已确认动作结果。运行 `rolithax-schema-sdk test DIR`。
+3. 优先用稳定的日志前后缀匹配。使用 `exclude` 或 `capture: "boolean"` 前检查目标运行时的 features。Lua 使用切片和普通 find，每次回调有 4 MiB、100000 工作单位和 25 ms 预算。长日志处理变慢时，用 `bench DIR LOG --runs 5` 记录同一引擎和日志上的中位耗时。
+4. UI 给等待和空数据留出状态。指标用 metric/progress，长列表放进独立 section。图片和视频引用清单资源 ID，并提供说明。回放能验证字段和动作声明，布局仍需在目标客户端查看。
+5. 读写文件时声明实例或 MCDR 根目录内的具体动作。宿主任务引用管理员配置的 taskId，由 Launcher 根据当前实例授权并确认。Lua 日志回调只产生显示数据。
+
+## 验收与分发
+
+依次运行 `check DIR`、`test DIR`、`pack DIR plugin.zip` 和 `check plugin.zip --format json`。失败时先读报错中的文件、行号或用例目录。回放验证的版本、实机验证的版本分别记录。
+
+维护插件源时阅读 [README 协议](../../spec/repository.md)。V2 目录需补全作者、主页、图标及插件许可证。YAML 可列文件，Lua 需提供预构建 ZIP 的 HTTPS 地址。变更后运行 `source-index ROOT` 然后 `source-index ROOT --check`，确认 SHA-256、大小与最终文件一致。

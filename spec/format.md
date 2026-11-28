@@ -135,6 +135,21 @@ return {
 
 reload 会在候选包校验和日志回放完成后替换当前包；失败保留当前有效面板。packageRevision 变化使旧操作确认失效；command 需同时匹配 actionId、arguments、授权列表及 expectedRevision。断流由 gap 标记为 stale，UI 必须显示数据可能过期。安装包或 README 不能自行授予动作权限。
 
+## YAML 日志过滤与布尔状态
+
+Schema 工具链版本为 0.1.0。需要使用下面两项能力时，先运行 `rolithax-schema-sdk doctor`，确认目标运行时的 `features` 含 `yaml.exclude` 和 `yaml.boolean`。旧宿主仍可使用现有的 SDK 1–3 格式。
+
+```yaml
+rules:
+  maintenance:
+    prefix: "maintenance="
+    exclude: "[preview]"
+    field: "maintenance"
+    capture: "boolean"
+```
+
+`exclude` 在去掉日志前缀后的整行里按字面量匹配，命中就跳过该规则。`boolean` 读取 prefix 和 suffix 之间去掉首尾空白的完整小写值。true、on、yes 得到字符串 `"true"`，false、off、no 得到 `"false"`。遇到未知值或无关行会保留上次状态。这两个选项用于 `sdkVersion: 3` 插件。
+
 ## SDK 3 元数据和媒体
 
 将 `sdkVersion` 设置为 `3`。`name`、`description`、`authors`、`license`、HTTPS `homepage` 和 `icon` 为必填字段，`icon` 指向 `assets` 中的图片 ID。`compatibility` 可继续记录版本和日志语言。

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import argparse
 import copy
 import hashlib
 import io
@@ -18,7 +17,7 @@ import urllib.request
 import urllib.error
 import zipfile
 
-VERSION = "3.0.0"
+VERSION = "0.1.0"
 LIMITS = {"plugin.json": 16384, "ui.xml": 65536, "rules.yaml": 65536, "business.lua": 131072}
 PACKAGE_LIMIT = 524288
 MODERN_LIMIT = 128 * 1024 * 1024
@@ -607,65 +606,17 @@ def doctor(executable=None):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Rolithax Schema SDK: native validation, replay, packaging and Git sources")
-    parser.add_argument("--version", action="version", version=VERSION)
-    parser.add_argument("--native", help="Path to the shared C++ rolithax-schema CLI")
-    commands = parser.add_subparsers(dest="command", required=True)
-    init = commands.add_parser("init")
-    init.add_argument("directory")
-    init.add_argument("id", nargs="?", default="example.paper-panel")
-    init.add_argument("--engine", choices=["yaml", "lua"], default="yaml")
-    init.add_argument("--sdk-version", type=int, choices=[2, 3], default=3)
-    validate_parser = commands.add_parser("validate")
-    validate_parser.add_argument("directory")
-    checker = commands.add_parser("check", help="Validate a project directory or plugin ZIP without network access")
-    checker.add_argument("target")
-    checker.add_argument("--format", choices=["text", "json"], default="text")
-    commands.add_parser("doctor", help="Show CLI and native SDK compatibility")
-    replay_parser = commands.add_parser("replay")
-    replay_parser.add_argument("directory")
-    replay_parser.add_argument("logs")
-    replay_parser.add_argument("expected", nargs="?")
-    replay_parser.add_argument("--events", help="JSON array of simulated preflight and confirmed-action results")
-    pack_parser = commands.add_parser("pack")
-    pack_parser.add_argument("directory")
-    pack_parser.add_argument("output")
-    index_parser = commands.add_parser("source-index")
-    index_parser.add_argument("directory")
-    index_parser.add_argument("--check", action="store_true")
-    fetch_parser = commands.add_parser("fetch")
-    fetch_parser.add_argument("repository")
-    fetch_parser.add_argument("id")
-    fetch_parser.add_argument("output")
-    fetch_parser.add_argument("--asset-cache", help="Directory for verified external media")
-    args = parser.parse_args(argv)
+    root = Path(__file__).resolve().parent
+    args = sys.argv[1:] if argv is None else argv
+    binary = root / "bin" / ("rolithax-schema-sdk.exe" if os.name == "nt" else "rolithax-schema-sdk")
+    if (root / "Cargo.toml").is_file():
+        command = ["cargo", "run", "--quiet", "--locked", "--manifest-path", str(root / "Cargo.toml"), "--"]
+    else:
+        command = [str(binary)]
     try:
-        if args.command == "init":
-            result = initialize(args.directory, args.id, args.engine, args.sdk_version)
-        elif args.command == "validate":
-            result = validate(args.directory, args.native)[0]
-        elif args.command == "check":
-            result = check(args.target, args.native)
-            if args.format == "text":
-                print(f"OK {result['id']} {result['version']} (SDK {result['sdkVersion']})")
-                return 0
-        elif args.command == "doctor":
-            result = doctor(args.native)
-        elif args.command == "replay":
-            result = replay(args.directory, args.logs, args.expected, args.native, args.events)
-        elif args.command == "pack":
-            result = pack(args.directory, args.output, args.native)
-        elif args.command == "source-index":
-            result = source_index(args.directory, args.check, args.native)
-        else:
-            result = fetch(args.repository, args.id, args.output, args.native, args.asset_cache)
-        print(json.dumps(result, ensure_ascii=False, indent=2))
-        return 0
-    except (SdkError, OSError, ValueError, KeyError, UnicodeError, zipfile.BadZipFile) as error:
-        if args.command == "check" and args.format == "json":
-            print(json.dumps({"ok": False, "error": str(error)}, ensure_ascii=False))
-        else:
-            print(f"error: {error}", file=sys.stderr)
+        return subprocess.call([*command, *args])
+    except OSError as error:
+        print(f"Cannot start Rust CLI: {error}", file=sys.stderr)
         return 1
 
 

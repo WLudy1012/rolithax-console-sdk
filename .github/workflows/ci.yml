@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: ${{ vars.ROLITHAX_RUNTIME_REPOSITORY || 'WLudy1012/RolithaxLauncher' }}
-          ref: ${{ vars.ROLITHAX_RUNTIME_REF || 'dbc90e4d91704cd66d75d8046957e045fd17673d' }}
+          ref: ${{ vars.ROLITHAX_RUNTIME_REF || 'abc94ca17eb1ed9d90e812c5dd73bfc1e8691a58' }}
           path: .rolithax-runtime
           persist-credentials: false
       - uses: actions/setup-python@v6
@@ -47,14 +47,35 @@ jobs:
               env.write(f"ROLITHAX_NATIVE_DIR={binary.parent}\n")
       - name: Validate wrapper and both native engines
         run: python -m unittest discover -s tests -v
-      - name: Check bundled native protocol
-        run: python rolithax_schema_sdk.py doctor
+      - name: Test and build Rust CLI
+        run: |
+          cargo test --locked
+          cargo build --locked --release
+          cargo run --locked --release -- doctor
+          cargo run --locked --release -- test templates/sdk3/yaml
+          cargo run --locked --release -- test templates/sdk3/lua
       - name: Bundle SDK
         shell: python
         run: |
           import os
           import subprocess
           subprocess.run(["python", "tools/bundle_sdk.py", os.environ["ROLITHAX_NATIVE_DIR"], "rolithax-schema-sdk.zip"], check=True)
+      - name: Run the distributed SDK
+        shell: python
+        run: |
+          import os, pathlib, subprocess, zipfile
+          root = pathlib.Path("build/bundle-smoke")
+          with zipfile.ZipFile("rolithax-schema-sdk.zip") as archive:
+              archive.extractall(root)
+          suffix = ".exe" if os.name == "nt" else ""
+          cli = (root / "bin" / ("rolithax-schema-sdk" + suffix)).resolve()
+          parser = cli.with_name("rolithax-schema" + suffix)
+          for executable in (cli, parser):
+              executable.chmod(0o755)
+          env = os.environ.copy()
+          env.pop("ROLITHAX_SCHEMA_CLI", None)
+          subprocess.run([cli, "doctor"], env=env, check=True)
+          subprocess.run([cli, "test", root / "templates/sdk3/lua"], env=env, check=True)
       - uses: actions/upload-artifact@v7
         with:
           name: rolithax-schema-sdk-${{ matrix.target }}

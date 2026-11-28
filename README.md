@@ -2,20 +2,22 @@
 
 Rolithax Schema 把 Minecraft 服务端日志转成 Android 与 Windows 的原生控制面板。插件由 JSON 元数据、XML 布局及 YAML 规则或 Lua 逻辑组成，不需要在服务器安装额外的 Rolithax 插件。
 
-SDK 3 的校验与回放直接使用 [RolithaxLauncher 的 C++ 引擎](https://github.com/WLudy1012/RolithaxLauncher/tree/dev/native/schema)。保留 SDK 1、2 插件格式，新增图片、视频、原生组合控件、版本预检和需要授权的文件及宿主机动作。
+开发工具版本为 **0.1.0**。清单里的 `sdkVersion` 表示插件格式，可取 1、2 或 3。校验与回放直接使用 [RolithaxLauncher 的 C++ 引擎](https://github.com/WLudy1012/RolithaxLauncher/tree/dev/native/schema)。保留 SDK 1、2 插件格式，新增图片、视频、原生组合控件、版本预检和需要授权的文件及宿主机动作。
 
 ## 开始
 
-SDK CI 提供 Windows x64、Linux x64/ARM64 和 macOS x64/ARM64 的工具包。解压后使用 Python 3.11+ 和包内的 `bin/rolithax-schema-sdk`，Windows 使用 `bin\rolithax-schema-sdk.cmd`。从源码构建原生 CLI 时需要 CMake 3.22+ 和支持 C++17 的编译器。
+SDK CI 提供 Windows x64、Linux x64/ARM64 和 macOS x64/ARM64 的工具包。解压后运行 `bin/rolithax-schema-sdk`，Windows 运行 `bin\rolithax-schema-sdk.exe`。分发包内含 Rust CLI 与 C++ 解析器。从源码构建原生 CLI 时需要 CMake 3.22+ 和支持 C++17 的编译器。
 
 ```sh
+cargo build --locked --release
+export PATH="$PWD/target/release:$PATH"
 cmake -S ../RolithaxLauncher/native/schema -B build/schema -DCMAKE_BUILD_TYPE=Release
 cmake --build build/schema --config Release --parallel
 export ROLITHAX_SCHEMA_CLI="$PWD/build/schema/rolithax-schema"
-python rolithax_schema_sdk.py init ../my-panel example.my-panel
-python rolithax_schema_sdk.py check ../my-panel
-python rolithax_schema_sdk.py replay ../my-panel ../my-panel/fixtures/logs.txt ../my-panel/fixtures/expected.json
-python rolithax_schema_sdk.py pack ../my-panel ../my-panel.zip
+rolithax-schema-sdk init ../my-panel example.my-panel
+rolithax-schema-sdk check ../my-panel
+rolithax-schema-sdk replay ../my-panel ../my-panel/fixtures/logs.txt ../my-panel/fixtures/expected.json
+rolithax-schema-sdk pack ../my-panel ../my-panel.zip
 ```
 
 Windows 使用 `$env:ROLITHAX_SCHEMA_CLI = "C:\path\to\rolithax-schema.exe"`，Visual Studio 多配置构建的程序通常在 `build/schema/Release/`。也可以为每次调用传入 `--native <路径>`，放在子命令之前。将本仓库 `bin` 加入 PATH 后可运行 `rolithax-schema-sdk`。
@@ -23,10 +25,10 @@ Windows 使用 `$env:ROLITHAX_SCHEMA_CLI = "C:\path\to\rolithax-schema.exe"`，V
 生成 Lua 模板：
 
 ```sh
-python rolithax_schema_sdk.py init ../my-lua-panel example.lua-panel --engine lua
+rolithax-schema-sdk init ../my-lua-panel example.lua-panel --engine lua
 ```
 
-`init` 默认创建 SDK 3 项目。面向旧版 Launcher 使用 `--sdk-version 2`。安装工具后先运行 `rolithax-schema-sdk doctor` 检查 Python 命令是否找到匹配的原生引擎。
+`init` 默认创建 SDK 3 项目。面向旧版 Launcher 使用 `--sdk-version 2`。安装工具后先运行 `rolithax-schema-sdk doctor` 查看引擎提供的格式版本、批量回放上限和 YAML 能力。
 
 ## 命令
 
@@ -37,6 +39,8 @@ python rolithax_schema_sdk.py init ../my-lua-panel example.lua-panel --engine lu
 | `doctor` | 显示工具版本、目标平台和原生 SDK 范围 |
 | `validate DIR` | 用原生引擎检查 manifest、XML、YAML/Lua 和动作绑定 |
 | `replay DIR LOG [EXPECTED] [--events FILE]` | 回放日志及模拟宿主事件，可断言最终字段值 |
+| `test DIR` | 依次运行 fixtures 本身及一级子目录内的用例。每组包含 logs.txt、expected.json，可附带 events.json；也识别官方源的版本化 .log 和对应的预期值文件 |
+| `bench DIR LOG [--runs 5]` | 重复回放同一份日志，输出中位耗时与每秒行数，包含项目加载到引擎、日志读取和最终快照 |
 | `pack DIR OUTPUT.zip` | 原生校验后生成确定性 ZIP，输出 SHA-256 与字节数 |
 | `source-index ROOT [--check]` | 校验源 README；更新或检查纯文件插件的摘要与大小 |
 | `fetch REPOSITORY_URL ID OUTPUT.zip [--asset-cache DIR]` | 读取 GitHub、GitLab 或 HTTPS README，校验并下载完整插件与外链媒体 |
@@ -67,10 +71,11 @@ YAML 的根目录包含 `plugin.json`、`ui.xml`、`rules.yaml`。Lua 使用 `bu
 ## 开发与 CI
 
 ```sh
+cargo test --locked
 python -m unittest discover -s tests -v
 ```
 
-设置 `ROLITHAX_SCHEMA_CLI` 后，测试会额外验证真实 C++ 引擎的 YAML/Lua 校验、回放与打包。未设置时只运行 Python 包装层的路径、摘要、ZIP 和 README 测试。
+Rust CLI 是发行包入口。源码中的 Python 模块保留原有导入接口；命令行调用会转入 Rust。在运行原生集成测试前设置 `ROLITHAX_SCHEMA_CLI`。
 
 CI 默认使用工作流中固定的 Launcher 提交构建原生引擎。仓库变量 `ROLITHAX_RUNTIME_REPOSITORY` 和 `ROLITHAX_RUNTIME_REF` 可覆盖来源。SDK、模板和客户端升级时一起回放样本。
 
