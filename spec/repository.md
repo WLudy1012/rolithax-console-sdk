@@ -1,6 +1,6 @@
 # Rolithax Schema Git 插件源
 
-用户添加 GitHub 仓库地址，例如 `https://github.com/WLudy1012/rolithax-schema-plugins`。客户端解析仓库 HEAD 为不可变 commit，再从该 commit 的根目录读取 README.md。README 必须恰有一个语言标记为 `rolithax-schema-repository` 的围栏 JSON；普通说明文字不参与解析。
+用户添加 GitHub 仓库地址，例如 `https://github.com/WLudy1012/rolithax-schema-plugins`。客户端解析仓库 HEAD 为不可变 commit，再从该 commit 的根目录读取 README.md。README 可包含一个 `rolithax-schema-repository`（V1）和一个 `rolithax-schema-repository-v2`（V2）JSON 围栏，同一版本只出现一次。支持 V2 的客户端优先使用 V2。`source-index` 会校验并更新在 README 中出现的每个版本。
 
 ## README 格式
 

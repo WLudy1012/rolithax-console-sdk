@@ -137,6 +137,8 @@ reload 会在候选包校验和日志回放完成后替换当前包；失败保�
 
 ## YAML 日志过滤与布尔状态
 
+运行 `doctor` 查看当前 C++ 引擎特性。带 `logs.extended-headers` 时，回放接受 Velocity、BungeeCord 及 Forge/NeoForge 的常见原生时间前缀。规则匹配去掉已识别外层后的正文，并保留插件自身的标签。自定义日志格式应以目标实例输出为准。兼容旧引擎的开发样本可使用已归一化的 Daemon 日志。
+
 Schema 工具链版本为 0.1.0。需要使用下面两项能力时，先运行 `rolithax-schema-sdk doctor`，确认目标运行时的 `features` 含 `yaml.exclude` 和 `yaml.boolean`。旧宿主仍可使用现有的 SDK 1–3 格式。
 
 ```yaml
