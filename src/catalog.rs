@@ -281,8 +281,10 @@ fn refresh_index(root: &Path, v: &mut Value, e: &mut Engine) -> Result<()> {
             continue;
         }
         let dir = inside(root, field(&p["source"], "path")?)?;
-        let package = Package::open(&dir)?;
-        identity(p, &e.inspect(&package)?)?;
+        let label = || format!("Plugin {} ({})", p["id"], dir.display());
+        let package = Package::open(&dir).with_context(label)?;
+        let metadata = e.inspect(&package).with_context(label)?;
+        identity(p, &metadata).with_context(label)?;
         p["source"]["files"] = package
             .files
             .iter()
