@@ -72,6 +72,19 @@ fn fixtures_packages_and_atomic_failure() {
     );
     fs::write(case.join("expected.json"), r#"{"nonexistent":"x"}"#).unwrap();
     assert!(!sdk(p, &["test", "panel"]).status.success());
+    fs::write(case.join("expected.json"), "{}").unwrap();
+    let commands = fixtures.join("actions.json");
+    fs::write(&commands, r#"[{"actionId":"refresh-players","expected":"list"},{"actionId":"refresh-players","grant":false,"expected":null}]"#).unwrap();
+    assert_eq!(success(p, &["test", "panel"])["actions"], 2);
+    assert_eq!(success(p, &["test-actions", "panel"])["actions"], 2);
+    fs::write(&commands, r#"[{"actionId":"typo","expected":null}]"#).unwrap();
+    assert!(!sdk(p, &["test-actions", "panel"]).status.success());
+    fs::write(
+        &commands,
+        r#"[{"actionId":"refresh-players","grant":false,"expected":"list"}]"#,
+    )
+    .unwrap();
+    assert!(!sdk(p, &["test", "panel"]).status.success());
     let meta = success(p, &["pack", "panel", "out.zip"]);
     assert_eq!(
         meta["sha256"],
@@ -120,6 +133,33 @@ fn source_index_updates_hashes_and_rejects_ambiguous_or_unsafe_sources() {
         .success());
     let updated = success(root, &["source-index", "."]);
     assert_eq!(updated, success(root, &["source-index", ".", "--check"]));
+    success(root, &["init", "modern", "example.modern"]);
+    let mut modern: Value =
+        serde_json::from_slice(&fs::read(root.join("modern/plugin.json")).unwrap()).unwrap();
+    let icon = &modern["assets"][0];
+    let icon = json!({"path":format!("modern/{}",icon["path"].as_str().unwrap()),
+        "sha256":icon["sha256"],"size":icon["size"],"mediaType":"image/png"});
+    modern["icon"] = icon.clone();
+    modern["source"] = catalog["plugins"][0]["source"].clone();
+    modern["source"]["path"] = "modern".into();
+    let current = json!({"schemaVersion":2,"id":"example.source","name":"Modern",
+        "description":"Current catalog","homepage":"https://example.org/source",
+        "authors":["Example"],"icon":icon,"plugins":[modern]});
+    let v2 = format!("```rolithax-schema-repository-v2\n{current}\n```\n");
+    write(&(v2.clone() + &fence(&catalog)));
+    let combined = success(root, &["source-index", "."]);
+    assert_eq!(combined["schemaVersion"], 2);
+    success(root, &["source-index", ".", "--check"]);
+    fs::write(
+        root.join("panel/rules.yaml"),
+        fs::read_to_string(root.join("panel/rules.yaml")).unwrap() + "\n",
+    )
+    .unwrap();
+    assert!(!sdk(root, &["source-index", ".", "--check"])
+        .status
+        .success());
+    success(root, &["source-index", "."]);
+    success(root, &["source-index", ".", "--check"]);
     write(&fence(&catalog).repeat(2));
     assert!(!sdk(root, &["source-index", "."]).status.success());
     catalog["plugins"][0]["source"]["path"] = "../escape".into();

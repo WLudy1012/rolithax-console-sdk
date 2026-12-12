@@ -14,6 +14,8 @@ for directory in ("bin", "templates", "spec", "skills"):
     for path in (root / directory).rglob("*"):
         if path.is_file():
             files[path.relative_to(root).as_posix()] = path.read_bytes()
+for name in ("format.md", "repository.md"):
+    files["skills/rolithax-schema-plugin/references/" + name] = files["spec/" + name]
 for path in Path(args.native_directory).iterdir():
     if path.name in ("rolithax-schema", "rolithax-schema.exe", "rolithax_schema.dll", "librolithax_schema.so", "librolithax_schema.dylib"):
         files["bin/" + path.name] = path.read_bytes()

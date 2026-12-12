@@ -1,3 +1,4 @@
+mod actions;
 mod catalog;
 mod engine;
 mod json;
@@ -53,6 +54,11 @@ enum Cmd {
     /// Run fixtures/logs.txt and each named fixtures/<case>/logs.txt
     Test {
         directory: PathBuf,
+    },
+    /// Assert rendered commands and host intents without running them
+    TestActions {
+        target: PathBuf,
+        fixtures: Option<PathBuf>,
     },
     /// Time fixture ingestion and report lines per second
     Bench {
@@ -123,7 +129,13 @@ fn fixtures(dir: &Path, engine: &mut Engine, p: &Package) -> Result<Value> {
             )
             .with_context(|| log.display().to_string())?;
     }
-    Ok(json!({"passed":logs}))
+    let action_fixtures = root.join("actions.json");
+    let actions = if action_fixtures.is_file() {
+        actions::test(engine, p, &action_fixtures)?
+    } else {
+        0
+    };
+    Ok(json!({"passed":logs,"actions":actions}))
 }
 fn run(cli: Cli) -> Result<Value> {
     if let Cmd::Init {
@@ -166,6 +178,10 @@ fn run(cli: Cli) -> Result<Value> {
             events.as_deref(),
         ),
         Cmd::Test { directory } => fixtures(&directory, &mut e, &Package::open(&directory)?),
+        Cmd::TestActions { target, fixtures } => {
+            let fixtures = fixtures.unwrap_or_else(|| target.join("fixtures/actions.json"));
+            Ok(json!({"actions":actions::test(&mut e, &Package::open(&target)?, &fixtures)?}))
+        }
         Cmd::Bench {
             directory,
             logs,

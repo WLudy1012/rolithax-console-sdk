@@ -1,0 +1,11 @@
+[
+  {
+    "actionId": "refresh-players",
+    "expected": "list"
+  },
+  {
+    "actionId": "refresh-players",
+    "grant": false,
+    "expected": null
+  }
+]

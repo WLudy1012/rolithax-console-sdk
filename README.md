@@ -40,14 +40,17 @@ rolithax-schema-sdk init ../my-lua-panel example.lua-panel --engine lua
 | `validate DIR` | 用原生引擎检查 manifest、XML、YAML/Lua 和动作绑定 |
 | `replay DIR LOG [EXPECTED] [--events FILE]` | 回放日志及模拟宿主事件，可断言最终字段值 |
 | `test DIR` | 依次运行 fixtures 本身及一级子目录内的用例。每组包含 logs.txt、expected.json，可附带 events.json；也识别官方源的版本化 .log 和对应的预期值文件 |
+| `test-actions TARGET [CASES.json]` | 用原生引擎断言授权、参数约束、确切命令与宿主意图。默认读取项目的 fixtures/actions.json |
 | `bench DIR LOG [--runs 5]` | 重复回放同一份日志，输出中位耗时与每秒行数，包含项目加载到引擎、日志读取和最终快照 |
 | `pack DIR OUTPUT.zip` | 原生校验后生成确定性 ZIP，输出 SHA-256 与字节数 |
-| `source-index ROOT [--check]` | 校验源 README；更新或检查纯文件插件的摘要与大小 |
+| `source-index ROOT [--check]` | 更新或校验 README 中所有 V1/V2 目录的纯文件摘要和大小 |
 | `fetch REPOSITORY_URL ID OUTPUT.zip [--asset-cache DIR]` | 读取 GitHub、GitLab 或 HTTPS README，校验并下载完整插件与外链媒体 |
 
 `replay` 的 EXPECTED 是字段名到字符串值的 JSON 对象；仅检查写出的字段。样本上限 16 MiB / 100000 行。任何校验、回放、摘要或路径错误都会非零退出；不会自动回退到其他解析器。
 
 事件样本是由 `{ "eventType": "preflight" | "action", "result": { ... } }` 组成的 JSON 数组，按顺序在日志样本之后交给 Lua 回调。`replay` 不连接实例或执行动作。
+
+`test DIR` 会额外运行 `fixtures/actions.json`（若存在）。每项包含 `actionId` 和 `expected`，可选 `grant`（默认 true）与 `arguments`（默认空对象）。`expected` 为确切命令文本、文件或宿主动作对象，或表示拒绝的 `null`。校验只生成命令或意图，CLI 不会连接服务端或执行动作。
 
 ## 插件结构
 
@@ -65,8 +68,10 @@ YAML 的根目录包含 `plugin.json`、`ui.xml`、`rules.yaml`。Lua 使用 `bu
 - [格式规范](spec/format.md)：元数据、原生 XML、规则、Lua、参数校验与热替换。
 - [插件源协议](spec/repository.md)：README 发现、纯文件下载、预构建包和完整性检查。
 - [模板仓库](https://github.com/WLudy1012/rolithax-console-plugin-template)：可直接创建自己的仓库。
-- [官方插件源](https://github.com/WLudy1012/rolithax-schema-plugins)：Paper、LuckPerms、Chunky 和 MCDR 文件工作区。
+- [官方插件源](https://github.com/WLudy1012/rolithax-schema-plugins)：包含服务端、代理、权限、地图和监控面板。
 - [Agent skill](skills/rolithax-schema-plugin/SKILL.md)：供社区开发与审查使用。
+
+将分发包中的 `skills/rolithax-schema-plugin/` 放入 Codex 的用户技能目录，即可在新会话中使用插件开发技能。分发包自带相同版本的格式与插件源规范。
 
 ## 开发与 CI
 

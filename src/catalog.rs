@@ -74,7 +74,13 @@ fn detail(v: &Value, plugin: bool) -> Result<()> {
     }
     Ok(())
 }
-fn catalog(s: &str) -> Result<(Value, Range<usize>, String)> {
+struct Catalog {
+    value: Value,
+    span: Range<usize>,
+    fence: &'static str,
+}
+
+fn catalogs(s: &str, prefer_current: bool) -> Result<Vec<Catalog>> {
     static FENCE: OnceLock<Regex> = OnceLock::new();
     let re = FENCE.get_or_init(|| {
         Regex::new(r"(?ms)^```rolithax-schema-repository(-v2)?[ \t]*\r?\n(.*?)^```[ \t]*\r?$")
@@ -86,11 +92,21 @@ fn catalog(s: &str) -> Result<(Value, Range<usize>, String)> {
         ensure!(found[i].is_none(), "Duplicate repository fence");
         found[i] = Some((c.get(2).unwrap(), c.get(0).unwrap().range()));
     }
-    let modern = found[1].is_some();
-    let (body, range) = found[usize::from(modern)]
-        .take()
-        .context("Missing catalog fence")?;
-    let v = parse(body.as_str().as_bytes())?;
+    ensure!(found.iter().any(Option::is_some), "Missing catalog fence");
+    if prefer_current && found[1].is_some() {
+        found[0] = None;
+    }
+    found
+        .into_iter()
+        .enumerate()
+        .filter_map(|(index, block)| {
+            block.map(|(body, span)| read_catalog(body.as_str(), span, index == 1))
+        })
+        .collect()
+}
+
+fn read_catalog(body: &str, span: Range<usize>, modern: bool) -> Result<Catalog> {
+    let v = parse(body.as_bytes())?;
     ensure!(
         v["schemaVersion"] == if modern { 2 } else { 1 }
             && valid_id(field(&v, "id")?)
@@ -162,17 +178,17 @@ fn catalog(s: &str) -> Result<(Value, Range<usize>, String)> {
             _ => bail!("Unsupported source/engine combination"),
         }
     }
-    Ok((
-        v,
-        range,
-        if modern {
+    Ok(Catalog {
+        value: v,
+        span,
+        fence: if modern {
             "rolithax-schema-repository-v2"
         } else {
             "rolithax-schema-repository"
-        }
-        .into(),
-    ))
+        },
+    })
 }
+
 fn identity(item: &Value, v: &Value) -> Result<()> {
     for key in [
         "id",
@@ -225,11 +241,37 @@ pub fn index(root: &Path, check: bool, e: &mut Engine) -> Result<Value> {
     let path = inside(root, "README.md")?;
     let bytes = file(&path, README)?;
     let text = text(&bytes)?;
-    let (mut v, span, name) = catalog(text)?;
-    let before = v.clone();
+    let mut catalogs = catalogs(text, false)?;
+    for catalog in &mut catalogs {
+        let before = check.then(|| catalog.value.clone());
+        refresh_index(root, &mut catalog.value, e).with_context(|| catalog.fence)?;
+        if let Some(before) = before {
+            ensure!(
+                catalog.value == before,
+                "Outdated source index ({})",
+                catalog.fence
+            );
+        }
+    }
+    if !check {
+        let mut out = text.to_string();
+        let mut replacements: Vec<_> = catalogs.iter().collect();
+        replacements.sort_by_key(|c| std::cmp::Reverse(c.span.start));
+        for catalog in replacements {
+            let inner = serde_json::to_string_pretty(&catalog.value)?;
+            let block = format!("```{}\n{inner}\n```", catalog.fence);
+            out.replace_range(catalog.span.clone(), &block);
+        }
+        ensure!(out.len() as u64 <= README, "README exceeds limit");
+        atomic(&path, out.as_bytes())?;
+    }
+    Ok(catalogs.pop().context("Missing catalog fence")?.value)
+}
+
+fn refresh_index(root: &Path, v: &mut Value, e: &mut Engine) -> Result<()> {
     let modern = v["schemaVersion"] == 2;
     if modern {
-        update_icon(root, &mut v)?;
+        update_icon(root, v)?;
     }
     for p in v["plugins"].as_array_mut().unwrap() {
         if modern {
@@ -244,21 +286,10 @@ pub fn index(root: &Path, check: bool, e: &mut Engine) -> Result<Value> {
         p["source"]["files"] = package
             .files
             .iter()
-            .map(|(path, b)| json!({"path":path,"size":b.len(),"sha256":checksum(b)}))
+            .map(|(path, bytes)| json!({"path":path,"size":bytes.len(),"sha256":checksum(bytes)}))
             .collect();
     }
-    if check {
-        ensure!(v == before, "Outdated source index");
-    } else {
-        let fence = "```";
-        let inner = serde_json::to_string_pretty(&v)?;
-        let block = format!("{fence}{name}\n{inner}\n{fence}");
-        let mut out = text.to_string();
-        out.replace_range(span, &block);
-        ensure!(out.len() as u64 <= README, "README exceeds limit");
-        atomic(&path, out.as_bytes())?;
-    }
-    Ok(v)
+    Ok(())
 }
 struct Web(ureq::Agent);
 impl Web {
@@ -397,7 +428,10 @@ pub fn fetch(
         .timeout(Duration::from_secs(30))
         .build());
     let readme = web.readme(s)?;
-    let (v, _, _) = catalog(text(&web.get(readme.clone(), README)?)?)?;
+    let v = catalogs(text(&web.get(readme.clone(), README)?)?, true)?
+        .pop()
+        .context("Missing catalog fence")?
+        .value;
     let item = array(&v, "plugins")?
         .iter()
         .find(|p| p["id"] == id)

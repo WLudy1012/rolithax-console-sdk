@@ -193,6 +193,8 @@ rules:
 
 文件动作支持 `list`、`read`、`write`、`upload`、`download`、`rename`、`delete`、`mkdir`。`root` 为 `instance`、`mcdr-config`、`mcdr-plugins` 或 `minecraft`，可选 `path` 是该目录内的相对路径。用户输入的文件内容和目的地由 Launcher 收集。宿主任务只声明 Daemon 管理员配置的任务 ID。两种动作都需要用户在目标实例上授权并逐次确认。
 
+跨系统的宿主任务共用一个 `taskId`。例如，插件只引用 `server-status`，运维人员可在 Worker 的同名预设上分别指定 `platform` 为 `windows`、`linux` 或 `macos`，并登记各自的程序和固定参数。Worker 按自身系统载入预设，再根据当前用户和实例筛选任务。Daemon 的 `GET /api/plugin/mslx-plugin-rolithax/schema/capabilities` 在 `data.hostPlatform` 返回宿主系统，旧版可能省略该字段。动作是否可用以目标实例的授权任务列表为准。
+
 `preflight.kind` 可为 `mod`、`minecraftPlugin` 或 `mcdrPlugin`。启用插件前，Launcher 用当前实例查询该 ID 并比较完整版本字符串。找不到、无法确认或版本不符时，面板应写明原因。预检结果不会发送命令或修改文件。
 
 Lua 保留 `on_log(line, state)`。可选 `on_preflight(result, state)` 和 `on_action(result, state)` 接收宿主返回的有界 JSON 对象，按原有规则更新已声明字段。回调共用当前沙箱的工作量、时间和内存限制。解析器的 `event` 请求要求 `eventType`、`result` 和当前 `expectedRevision`，不会接受过期的事件。参见 Launcher 原生接口规范中 `prepareAction` 和 `event` 的定义。
