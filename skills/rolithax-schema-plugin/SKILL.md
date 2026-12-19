@@ -12,7 +12,7 @@ description: 开发、移植与审查 Rolithax Schema 插件。适用于按 Mine
 1. 从目标平台、版本及默认语言的官方源码或实机日志提取稳定的信号。记录观察到的命令、消息来源、测试样本和实机范围。玩家输入、聊天、相似插件的日志和断线后的历史都可能产生误判。
 2. 运行 `rolithax-schema-sdk init DIR namespace.panel`（默认 SDK 3），先用 YAML 和 XML 串起一个可回放面板。需要跨事件关联或接收预检、动作结果时用 `--engine lua`。Lua 回调只更新声明字段，优先用普通字符串查找并控制工作量。控件、属性与捕获的版本门槛见 `references/format.md` 的能力矩阵。
 3. 面板对等待、空值和过期数据使用明确的状态。按钮优先提供可从服务端控制台运行的只读查询。用户输入要用枚举或小范围参数约束，避免自由文本拼接。宿主机动作引用管理员预设的任务 ID，Windows、Linux 和 macOS 可以在服务器侧给同一个 ID 配不同程序。文件动作声明实例或 MCDR 根目录中的操作。
-4. 在 `fixtures/logs.txt` 与 `fixtures/expected.json` 放一组脱敏日志和预期字段。为语言差异、重叠前缀、聊天伪装和缺少数据等情况增加 `fixtures/<case>/logs.txt` 与 `expected.json`。Lua 可用 `events.json` 注入有序的宿主事件；查看格式规范中的事件参数。
+4. 在 `fixtures/logs.txt` 与 `fixtures/expected.json` 放一组脱敏日志和预期字段。为语言差异、重叠前缀、聊天伪装和缺少数据等情况增加 `fixtures/<case>/logs.txt` 与 `expected.json`。Lua 可用 `events.json` 注入有序的宿主事件；事件样本格式与限制见 SDK README 的 `replay` 说明。
 
 ## 校验和分发
 
