@@ -5,6 +5,7 @@ use serde_json::{json, Value};
 use std::{
     collections::BTreeSet,
     fs,
+    net::ToSocketAddrs,
     ops::Range,
     path::{Path, PathBuf},
     sync::OnceLock,
@@ -448,6 +449,13 @@ pub fn fetch(
         .try_proxy_from_env(true)
         .redirects(0)
         .timeout(Duration::from_secs(30))
+        // Prefer IPv4 when a dual-stack host has an unreachable IPv6 path;
+        // ureq tries resolved addresses sequentially with a shared timeout.
+        .resolver(|addr: &str| {
+            let mut addresses: Vec<_> = addr.to_socket_addrs()?.collect();
+            addresses.sort_by_key(|address| address.is_ipv6());
+            Ok(addresses)
+        })
         .build());
     let readme = web.readme(s)?;
     let v = catalogs(text(&web.get(readme.clone(), README)?)?, true)?
