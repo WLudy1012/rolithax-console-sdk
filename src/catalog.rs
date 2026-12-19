@@ -13,7 +13,8 @@ use std::{
 use url::Url;
 
 pub fn valid_id(id: &str) -> bool {
-    id.contains('.')
+    id.len() <= 96
+        && id.contains('.')
         && id.split('.').all(|s| {
             !s.is_empty()
                 && s.len() <= 64
@@ -21,6 +22,14 @@ pub fn valid_id(id: &str) -> bool {
                 && s.bytes()
                     .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
         })
+}
+pub fn valid_version(version: &str) -> bool {
+    static VERSION: OnceLock<Regex> = OnceLock::new();
+    VERSION
+        .get_or_init(|| {
+            Regex::new(r"^(?:0|[1-9][0-9]{0,8})(?:\.(?:0|[1-9][0-9]{0,8})){2}$").unwrap()
+        })
+        .is_match(version)
 }
 pub fn url(s: &str) -> Result<Url> {
     ensure!(
@@ -107,10 +116,12 @@ fn catalogs(s: &str, prefer_current: bool) -> Result<Vec<Catalog>> {
 
 fn read_catalog(body: &str, span: Range<usize>, modern: bool) -> Result<Catalog> {
     let v = parse(body.as_bytes())?;
+    let release_name = field(&v, "name")?;
     ensure!(
         v["schemaVersion"] == if modern { 2 } else { 1 }
             && valid_id(field(&v, "id")?)
-            && !field(&v, "name")?.is_empty(),
+            && !release_name.trim().is_empty()
+            && release_name.len() <= 512,
         "Invalid catalog identity"
     );
     if modern {
@@ -126,15 +137,16 @@ fn read_catalog(body: &str, span: Range<usize>, modern: bool) -> Result<Catalog>
             "Duplicate or invalid plugin id"
         );
         let ver = field(p, "version")?;
+        ensure!(valid_version(ver), "Invalid version");
+        let name = field(p, "name")?;
+        let description = field(p, "description")?;
         ensure!(
-            ver.split('.').count() == 3
-                && ver.split('.').all(|s| !s.is_empty()
-                    && (s == "0" || !s.starts_with('0'))
-                    && s.bytes().all(|b| b.is_ascii_digit())),
-            "Invalid version"
+            !name.trim().is_empty()
+                && name.len() <= 512
+                && !description.trim().is_empty()
+                && description.len() <= 512,
+            "Invalid plugin metadata"
         );
-        field(p, "name")?;
-        field(p, "description")?;
         let sdk = if modern {
             detail(p, true)?;
             p["sdkVersion"].as_u64().context("Missing sdkVersion")?
@@ -144,6 +156,10 @@ fn read_catalog(body: &str, span: Range<usize>, modern: bool) -> Result<Catalog>
         ensure!((1..=3).contains(&sdk), "Unknown sdkVersion");
         let budget = if sdk == 3 { MODERN } else { LEGACY };
         let engine = field(p, "engine")?;
+        ensure!(
+            !(sdk == 1 && engine != "yaml"),
+            "SDK 1 supports the YAML engine only"
+        );
         let src = &p["source"];
         match (field(src, "type")?, engine) {
             ("files", "yaml") => {
@@ -174,6 +190,10 @@ fn read_catalog(body: &str, span: Range<usize>, modern: bool) -> Result<Catalog>
             ("package", "yaml" | "lua") => {
                 url(field(src, "url")?)?;
                 hash_meta(src, budget)?;
+                ensure!(
+                    src["size"].as_u64().is_some_and(|n| n > 0),
+                    "Invalid package size"
+                );
             }
             _ => bail!("Unsupported source/engine combination"),
         }
@@ -485,4 +505,61 @@ pub fn fetch(
     }
     atomic(out, &data)?;
     Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn namespaced_ids_and_versions_match_native_limits() {
+        assert!(valid_id("example.panel"));
+        assert!(valid_id(&format!("{}.{}", "a".repeat(64), "b".repeat(31))));
+        assert!(!valid_id(&format!("{}.{}", "a".repeat(64), "b".repeat(32))));
+        assert!(!valid_id("single"));
+        assert!(!valid_id("Upper.panel"));
+        assert!(valid_version("0.0.0"));
+        assert!(valid_version("1.2.3"));
+        assert!(valid_version("999999999.0.0"));
+        assert!(!valid_version("0000000001.0.0"));
+        assert!(!valid_version("1000000000.0.0"));
+        assert!(!valid_version("1.0.0.0"));
+        assert!(!valid_version("1.0"));
+    }
+
+    fn modern_package(size: u64, sdk: u64, engine: &str) -> Value {
+        let sha = "0".repeat(64);
+        json!({
+            "schemaVersion": 2,
+            "id": "example.catalog",
+            "name": "Example",
+            "description": "Example catalog",
+            "homepage": "https://example.org",
+            "authors": ["Example"],
+            "icon": {"mediaType": "image/png", "size": 1, "sha256": sha, "url": "https://example.org/icon.png"},
+            "plugins": [{
+                "id": "example.panel",
+                "version": "1.0.0",
+                "sdkVersion": sdk,
+                "engine": engine,
+                "name": "Panel",
+                "description": "Example panel",
+                "license": "MIT",
+                "homepage": "https://example.org",
+                "authors": ["Example"],
+                "icon": {"mediaType": "image/png", "size": 1, "sha256": "0".repeat(64), "url": "https://example.org/icon.png"},
+                "source": {"type": "package", "url": "https://example.org/panel.zip", "size": size, "sha256": "0".repeat(64)}
+            }]
+        })
+    }
+
+    #[test]
+    fn catalog_enforces_package_minimum_and_sdk1_yaml_only() {
+        let body = modern_package(0, 2, "yaml").to_string();
+        assert!(read_catalog(&body, 0..body.len(), true).is_err());
+        let body = modern_package(1, 2, "yaml").to_string();
+        assert!(read_catalog(&body, 0..body.len(), true).is_ok());
+        let body = modern_package(1, 1, "lua").to_string();
+        assert!(read_catalog(&body, 0..body.len(), true).is_err());
+    }
 }

@@ -1,12 +1,17 @@
+"""Compatibility Python API for the Rolithax Schema SDK.
+
+The Rust CLI is the distribution entry point and the single semantic
+implementation. Command functions here delegate to it; low-level helpers are
+kept for existing imports/tests and are not the normative validator.
+"""
+
 from __future__ import annotations
 
-import copy
 import hashlib
 import io
 import json
 import os
 from pathlib import Path, PurePosixPath
-import platform
 import re
 import shutil
 import subprocess
@@ -19,14 +24,26 @@ import zipfile
 
 VERSION = "0.1.0"
 LIMITS = {"plugin.json": 16384, "ui.xml": 65536, "rules.yaml": 65536, "business.lua": 131072}
+SDK1_MANIFEST_LIMIT = 8192
+RESERVED_PLUGIN_ID = "rolithax.paper"
 PACKAGE_LIMIT = 524288
 MODERN_LIMIT = 128 * 1024 * 1024
 MEDIA_LIMITS = {"image/png": 8 * 1024 * 1024, "image/jpeg": 8 * 1024 * 1024,
                 "image/webp": 8 * 1024 * 1024, "video/mp4": 64 * 1024 * 1024}
 README_LIMIT = 262144
-FENCE = re.compile(r"(?m)^```rolithax-schema-repository\s*\n(.*?)^```[ \t]*$", re.S)
-FENCE_V2 = re.compile(r"(?m)^```rolithax-schema-repository-v2\s*\n(.*?)^```[ \t]*$", re.S)
+FENCE = re.compile(r"(?m)^```rolithax-schema-repository\s*\r?\n(.*?)^```[ \t]*\r?$", re.S)
+FENCE_V2 = re.compile(r"(?m)^```rolithax-schema-repository-v2\s*\r?\n(.*?)^```[ \t]*\r?$", re.S)
 SYMBOL = re.compile(r"[a-z][a-z0-9-]{0,63}(?:\.[a-z][a-z0-9-]{0,63})+")
+VERSION_TEXT = re.compile(r"(?:0|[1-9][0-9]{0,8})(?:\.(?:0|[1-9][0-9]{0,8})){2}")
+WINDOWS_RESERVED = {"CON", "NUL", "PRN", "AUX"} | {f"{prefix}{number}" for prefix in ("COM", "LPT") for number in range(0, 10)}
+
+
+def valid_namespaced_id(value):
+    return isinstance(value, str) and len(value) <= 96 and bool(SYMBOL.fullmatch(value))
+
+
+def valid_version(value):
+    return isinstance(value, str) and bool(VERSION_TEXT.fullmatch(value))
 
 
 class SdkError(Exception):
@@ -55,6 +72,62 @@ def native_binary(explicit=None):
     return str(candidate)
 
 
+def sdk_binary(explicit=None):
+    """Locate the Rust SDK CLI (the single semantic implementation for commands)."""
+    suffix = ".exe" if os.name == "nt" else ""
+    root = Path(__file__).resolve().parent
+    candidate = explicit or os.environ.get("ROLITHAX_SDK_CLI")
+    if not candidate:
+        for path in (
+            root / "bin" / ("rolithax-schema-sdk" + suffix),
+            root / "target" / "release" / ("rolithax-schema-sdk" + suffix),
+            root / "target" / "debug" / ("rolithax-schema-sdk" + suffix),
+        ):
+            if path.is_file():
+                return str(path)
+        candidate = shutil.which("rolithax-schema-sdk")
+    if candidate:
+        return str(candidate)
+    if (root / "Cargo.toml").is_file():
+        return None  # source checkout: fall back to `cargo run`
+    raise SdkError("Rust SDK CLI missing. Extract the SDK package or build with cargo build --locked --release.")
+
+
+def _sdk_command():
+    binary = sdk_binary()
+    if binary:
+        return [binary]
+    root = Path(__file__).resolve().parent
+    return ["cargo", "run", "--quiet", "--locked", "--manifest-path", str(root / "Cargo.toml"), "--"]
+
+
+def _invoke_sdk(args, executable=None):
+    command = [*_sdk_command()]
+    if executable:
+        command += ["--native", str(executable)]
+    command += list(args)
+    try:
+        result = subprocess.run(command, capture_output=True, encoding="utf-8", errors="strict",
+                                timeout=600, check=False)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise SdkError(f"Cannot run Rust SDK CLI: {error}") from error
+    if result.returncode:
+        stdout = result.stdout.strip()
+        message = None
+        if stdout:
+            try:
+                payload = read_json(stdout)
+                if isinstance(payload, dict) and isinstance(payload.get("error"), str):
+                    message = payload["error"]
+            except SdkError:
+                pass
+        raise SdkError(message or result.stderr.strip() or f"Rust SDK CLI exited {result.returncode}")
+    try:
+        return read_json(result.stdout)
+    except SdkError as error:
+        raise SdkError(f"Invalid Rust SDK CLI output: {error}") from error
+
+
 def native(requests, executable=None):
     payload = "".join(json.dumps(item, ensure_ascii=False) + "\n" for item in requests)
     try:
@@ -80,11 +153,15 @@ def native(requests, executable=None):
 
 
 def safe_relative(value):
-    if not isinstance(value, str) or not value or any(c in value for c in '\\:%?#<>|*"') or any(ord(c) < 32 for c in value):
+    if not isinstance(value, str) or not value or len(value) > 512 or any(c in value for c in '\\:%?#<>|*"') or any(ord(c) < 32 or 0x7f <= ord(c) <= 0x9f for c in value):
         raise SdkError(f"Unsafe relative path: {value!r}")
     path = PurePosixPath(value)
     if path.is_absolute() or any(not part or part.endswith((".", " ")) for part in value.split("/")):
         raise SdkError(f"Unsafe relative path: {value!r}")
+    for part in value.split("/"):
+        stem = part.split(".")[0].upper()
+        if stem in WINDOWS_RESERVED:
+            raise SdkError(f"Reserved path name: {value!r}")
     return path
 
 
@@ -187,6 +264,10 @@ def load_package(directory):
     metadata = read_json(manifest.decode("utf-8-sig"))
     if not isinstance(metadata, dict):
         raise SdkError("plugin.json must be an object")
+    if metadata.get("id") == RESERVED_PLUGIN_ID:
+        raise SdkError(f"Reserved built-in plugin ID: {RESERVED_PLUGIN_ID}")
+    if metadata.get("sdkVersion") == 1 and len(manifest) > SDK1_MANIFEST_LIMIT:
+        raise SdkError(f"SDK 1 manifest exceeds {SDK1_MANIFEST_LIMIT} bytes")
     names = definition_names(metadata, (root / "rules.yaml").exists())
     files = {name: file_bytes(inside(root, name), LIMITS[name]) for name in names}
     for asset in asset_entries(metadata):
@@ -198,8 +279,9 @@ def load_package(directory):
 
 
 def validate(directory, executable=None):
-    metadata, files, source = load_package(directory)
-    inspected = native([{"op": "inspect", "source": source}], executable)[0]
+    target = Path(directory)
+    inspected = _invoke_sdk(["validate", str(target)], executable)
+    metadata, files, source = load_package(target) if target.is_dir() else read_package_zip(target)
     if inspected.get("id") != metadata.get("id"):
         raise SdkError("Native parser returned a different plugin identity")
     return inspected, files, source
@@ -231,6 +313,10 @@ def read_package_zip(package):
         metadata = read_json(manifest.decode("utf-8-sig"))
         if not isinstance(metadata, dict):
             raise SdkError("plugin.json must be an object")
+        if metadata.get("id") == RESERVED_PLUGIN_ID:
+            raise SdkError(f"Reserved built-in plugin ID: {RESERVED_PLUGIN_ID}")
+        if metadata.get("sdkVersion") == 1 and len(manifest) > SDK1_MANIFEST_LIMIT:
+            raise SdkError(f"SDK 1 manifest exceeds {SDK1_MANIFEST_LIMIT} bytes")
         if metadata.get("sdkVersion") != 3 and package.stat().st_size > PACKAGE_LIMIT:
             raise SdkError("SDK 1/2 ZIP exceeds 512 KiB")
         names = definition_names(metadata, "rules.yaml" in items)
@@ -246,43 +332,16 @@ def read_package_zip(package):
 
 
 def check(target, executable=None):
-    target = Path(target)
-    if target.is_dir():
-        return validate(target, executable)[0]
-    if target.stat().st_size > MODERN_LIMIT:
-        raise SdkError("ZIP exceeds 128 MiB")
-    metadata, _, source = read_package_zip(target)
-    inspected = native([{"op": "inspect", "source": source}], executable)[0]
-    if inspected.get("id") != metadata.get("id"):
-        raise SdkError("Native parser returned a different plugin identity")
-    return inspected
+    return _invoke_sdk(["check", str(target), "--format", "json"], executable)
 
 
 def replay(directory, logs, expected=None, executable=None, events=None):
-    _, _, source = load_package(directory)
-    text = file_bytes(Path(logs), 16 * 1024 * 1024).decode("utf-8-sig")
-    lines = text.splitlines()
-    if len(lines) > 100000:
-        raise SdkError("Fixture contains more than 100000 lines")
-    requests = [{"op": "reload", "source": source, "allowedCommands": []}]
-    requests += [{"op": "log", "text": line} for line in lines]
-    if events:
-        results = read_json(file_bytes(Path(events), 256 * 1024).decode("utf-8-sig"))
-        if not isinstance(results, list) or len(results) > 256:
-            raise SdkError("Event fixture must be an array with at most 256 entries")
-        for entry in results:
-            if not isinstance(entry, dict) or set(entry) != {"eventType", "result"} or entry["eventType"] not in ("preflight", "action") or not isinstance(entry["result"], dict):
-                raise SdkError("Invalid result event in fixture")
-            requests.append({"op": "event", "expectedRevision": 1, **entry})
-    requests += [{"op": "snapshot"}]
-    snapshot = native(requests, executable)[-1]
+    args = ["replay", str(directory), str(logs)]
     if expected:
-        wanted = read_json(Path(expected).read_text(encoding="utf-8-sig"))
-        mismatches = {key: {"expected": value, "actual": snapshot["values"].get(key)}
-                      for key, value in wanted.items() if snapshot["values"].get(key) != value}
-        if mismatches:
-            raise SdkError("Replay mismatch: " + json.dumps(mismatches, ensure_ascii=False))
-    return snapshot
+        args.append(str(expected))
+    if events:
+        args += ["--events", str(events)]
+    return _invoke_sdk(args, executable)
 
 
 def zip_bytes(files, maximum=PACKAGE_LIMIT):
@@ -306,11 +365,7 @@ def digest(data):
 
 
 def pack(directory, output, executable=None):
-    metadata, files, _ = validate(directory, executable)
-    data = zip_bytes(files, MODERN_LIMIT if metadata.get("sdkVersion") == 3 else PACKAGE_LIMIT)
-    Path(output).parent.mkdir(parents=True, exist_ok=True)
-    Path(output).write_bytes(data)
-    return {"id": metadata["id"], "version": metadata["version"], "file": str(output), **digest(data)}
+    return _invoke_sdk(["pack", str(directory), str(output)], executable)
 
 
 def read_repository(text):
@@ -346,7 +401,8 @@ def read_catalog(match, version):
     document = read_json(match.group(1))
     if not isinstance(document, dict) or type(document.get("schemaVersion")) is not int or document["schemaVersion"] != version:
         raise SdkError(f"Repository schemaVersion must be {version}")
-    if not SYMBOL.fullmatch(str(document.get("id", ""))) or not document.get("name"):
+    catalog_name = document.get("name")
+    if not valid_namespaced_id(document.get("id")) or not isinstance(catalog_name, str) or not catalog_name.strip() or len(catalog_name.encode("utf-8")) > 512:
         raise SdkError("Repository requires a namespaced id and name")
     if version == 2:
         repository_metadata(document, is_plugin=False)
@@ -360,8 +416,11 @@ def read_catalog(match, version):
         for key in ("id", "version", "name", "description", "engine", "source"):
             if key not in item:
                 raise SdkError(f"Repository plugin missing {key}")
-        if not SYMBOL.fullmatch(str(item["id"])) or not isinstance(item["version"], str) or not re.fullmatch(r"(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)", item["version"]):
+        if not valid_namespaced_id(item["id"]) or not valid_version(item["version"]):
             raise SdkError("Invalid plugin identity/version")
+        name, description = item.get("name"), item.get("description")
+        if not all(isinstance(value, str) and value.strip() and len(value.encode("utf-8")) <= 512 for value in (name, description)):
+            raise SdkError("Repository plugin requires non-blank name and description")
         if item["id"] in seen:
             raise SdkError(f"Duplicate plugin id: {item['id']}")
         seen.add(item["id"])
@@ -371,6 +430,8 @@ def read_catalog(match, version):
             sdk_version = item.get("sdkVersion")
             if type(sdk_version) is not int or sdk_version not in (1, 2, 3):
                 raise SdkError("V2 catalog requires sdkVersion 1, 2 or 3")
+            if sdk_version == 1 and item["engine"] != "yaml":
+                raise SdkError("SDK 1 supports the YAML engine only")
         source = item["source"]
         if not isinstance(source, dict):
             raise SdkError("Plugin source must be an object")
@@ -393,6 +454,8 @@ def read_catalog(match, version):
         elif source.get("type") == "package" and item["engine"] in ("yaml", "lua"):
             https_url(source.get("url", ""))
             check_hash_metadata(source, MODERN_LIMIT if sdk_version == 3 else PACKAGE_LIMIT)
+            if source.get("size", 0) <= 0:
+                raise SdkError("Invalid package size")
         else:
             raise SdkError("Lua plugins require a prebuilt package source; YAML supports files or package")
     return document
@@ -416,33 +479,10 @@ def https_url(url):
 
 
 def source_index(directory, check=False, executable=None):
-    path = Path(directory) / "README.md"
-    text = path.read_text(encoding="utf-8-sig")
-    document, match = read_repository(text)
-    updated = copy.deepcopy(document)
-    if updated["schemaVersion"] == 2:
-        for entry in [updated, *updated["plugins"]]:
-            icon = entry["icon"]
-            if "path" in icon:
-                data = file_bytes(inside(directory, icon["path"]), MEDIA_LIMITS[icon["mediaType"]])
-                check_media(data, icon["mediaType"])
-                icon.update(digest(data))
-    for item in updated["plugins"]:
-        source = item["source"]
-        if source["type"] == "files":
-            location = inside(directory, source["path"])
-            metadata, files, _ = validate(location, executable)
-            if not catalog_identity(item, metadata):
-                raise SdkError(f"README identity differs from {source['path']}/plugin.json")
-            source["files"] = [{"path": name, **digest(data)} for name, data in sorted(files.items())]
+    args = ["source-index", str(directory)]
     if check:
-        if updated != document:
-            raise SdkError("README file hashes/sizes are outdated; run source-index without --check")
-    else:
-        fence_name = "rolithax-schema-repository-v2" if updated["schemaVersion"] == 2 else "rolithax-schema-repository"
-        replacement = f"```{fence_name}\n" + json.dumps(updated, ensure_ascii=False, indent=2) + "\n```"
-        path.write_text(text[:match.start()] + replacement + text[match.end():], encoding="utf-8", newline="\n")
-    return updated
+        args.append("--check")
+    return _invoke_sdk(args, executable)
 
 
 def catalog_identity(item, metadata):
@@ -519,54 +559,10 @@ def pinned_readme(url):
 
 
 def fetch(url, plugin_id, output, executable=None, asset_cache=None):
-    readme = pinned_readme(url)
-    document, _ = read_repository(download(readme, README_LIMIT).decode("utf-8-sig"))
-    plugin = next((item for item in document["plugins"] if item["id"] == plugin_id), None)
-    if plugin is None:
-        raise SdkError(f"Plugin is not in repository: {plugin_id}")
-    source = plugin["source"]
-    with tempfile.TemporaryDirectory(prefix="rolithax-schema-") as temporary:
-        stage = Path(temporary)
-        if source["type"] == "files":
-            base = urllib.parse.urljoin(readme, urllib.parse.quote(source["path"], safe="/") + "/")
-            paths = set()
-            for item in source["files"]:
-                path = safe_relative(item["path"]).as_posix()
-                paths.add(path)
-                destination = inside(stage, path)
-                destination.parent.mkdir(parents=True, exist_ok=True)
-                destination.write_bytes(verified_download(urllib.parse.urljoin(base, urllib.parse.quote(path, safe="/")), item))
-            manifest, loaded, payload = load_package(stage)
-            if paths != set(loaded):
-                raise SdkError("Package entries differ from repository metadata")
-            data = zip_bytes(loaded, MODERN_LIMIT if manifest.get("sdkVersion") == 3 else PACKAGE_LIMIT)
-        else:
-            data = verified_download(source["url"], source)
-            archive = stage / "package.zip"
-            archive.write_bytes(data)
-            manifest, _, payload = read_package_zip(archive)
-        inspected = native([{"op": "inspect", "source": payload}], executable)[0]
-        if not catalog_identity(plugin, inspected):
-            raise SdkError("Package identity differs from repository metadata")
-        remote = [asset for asset in asset_entries(manifest) if "url" in asset]
-        if len(data) + sum(asset["size"] for asset in remote) > MODERN_LIMIT:
-            raise SdkError("ZIP plus external assets exceed 128 MiB")
-        stored = []
-        for asset in remote:
-            content = verified_download(asset["url"], asset)
-            check_media(content, asset["mediaType"])
-            target = stage / asset["sha256"]
-            target.write_bytes(content)
-            stored.append(target)
-        if stored:
-            cache = Path(asset_cache or (str(output) + ".assets"))
-            for target in stored:
-                atomic_write(cache / target.name, target.read_bytes())
-    atomic_write(Path(output), data)
-    result = {"file": str(output), "repositoryReadme": readme, **digest(data)}
-    if stored:
-        result["assetCache"] = str(cache)
-    return result
+    args = ["fetch", url, plugin_id, str(output)]
+    if asset_cache:
+        args += ["--asset-cache", str(asset_cache)]
+    return _invoke_sdk(args, executable)
 
 
 def atomic_write(path, data):
@@ -582,39 +578,19 @@ def atomic_write(path, data):
 
 
 def initialize(directory, plugin_id, engine, sdk_version=3):
-    target = Path(directory)
-    if target.exists() and any(target.iterdir()):
-        raise SdkError("init requires an empty or new directory")
-    if not SYMBOL.fullmatch(plugin_id) or len(plugin_id) > 96:
-        raise SdkError("Use a namespaced id, for example example.my-panel")
-    template_root = Path(__file__).parent / "templates"
-    source = (template_root / "sdk3" if sdk_version == 3 else template_root) / engine
-    shutil.copytree(source, target, dirs_exist_ok=True)
-    path = target / "plugin.json"
-    manifest = read_json(path.read_text(encoding="utf-8"))
-    manifest["id"] = plugin_id
-    path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
-    return {"directory": str(target), "engine": engine, "id": plugin_id, "sdkVersion": sdk_version}
+    return _invoke_sdk(
+        ["init", str(directory), plugin_id, "--engine", str(engine), "--sdk-version", str(sdk_version)]
+    )
 
 
 def doctor(executable=None):
-    binary = native_binary(executable)
-    info = native([{"op": "version"}], binary)[0]
-    if not isinstance(info, dict) or info.get("maxSdk", 0) < 3:
-        raise SdkError("Native CLI does not support SDK 3")
-    return {"sdk": VERSION, "native": binary, "platform": platform.system(), "architecture": platform.machine(), **info}
+    return _invoke_sdk(["doctor"], executable)
 
 
 def main(argv=None):
-    root = Path(__file__).resolve().parent
     args = sys.argv[1:] if argv is None else argv
-    binary = root / "bin" / ("rolithax-schema-sdk.exe" if os.name == "nt" else "rolithax-schema-sdk")
-    if (root / "Cargo.toml").is_file():
-        command = ["cargo", "run", "--quiet", "--locked", "--manifest-path", str(root / "Cargo.toml"), "--"]
-    else:
-        command = [str(binary)]
     try:
-        return subprocess.call([*command, *args])
+        return subprocess.call([*_sdk_command(), *args])
     except OSError as error:
         print(f"Cannot start Rust CLI: {error}", file=sys.stderr)
         return 1

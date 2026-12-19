@@ -197,3 +197,59 @@ fn rejects_duplicate_archive_entries_and_manifest_keys() {
     fs::write(path, doc).unwrap();
     assert!(!sdk(root, &["check", "panel"]).status.success());
 }
+
+#[test]
+fn sdk1_manifest_limits_and_reserved_id_are_enforced() {
+    if std::env::var_os("ROLITHAX_SCHEMA_CLI").is_none() {
+        return;
+    }
+    let t = tempdir().unwrap();
+    let p = t.path();
+    let legacy = p.join("legacy");
+    fs::create_dir_all(&legacy).unwrap();
+    let manifest =
+        r#"{"id":"example.legacy","version":"1.0.0","sdkVersion":1,"server":"paper"}"#;
+    fs::write(legacy.join("plugin.json"), manifest).unwrap();
+    fs::write(
+        legacy.join("ui.xml"),
+        r#"<panel title="Legacy"><status id="state" label="状态" field="state"/></panel>"#,
+    )
+    .unwrap();
+    fs::write(legacy.join("rules.yaml"), "initial:\n  state: \"waiting\"\n").unwrap();
+    assert!(sdk(p, &["check", "legacy"]).status.success());
+
+    fs::write(
+        legacy.join("plugin.json"),
+        format!("{manifest}{}", " ".repeat(9000 - manifest.len())),
+    )
+    .unwrap();
+    let err = sdk(p, &["check", "legacy", "--format", "json"]);
+    assert!(!err.status.success());
+    assert!(String::from_utf8_lossy(&err.stdout).contains("8192"));
+
+    fs::write(
+        legacy.join("plugin.json"),
+        r#"{"id":"rolithax.paper","version":"1.0.0","sdkVersion":1,"server":"paper"}"#,
+    )
+    .unwrap();
+    let err = sdk(p, &["check", "legacy", "--format", "json"]);
+    assert!(!err.status.success());
+    assert!(String::from_utf8_lossy(&err.stdout).contains("Reserved"));
+    assert!(!sdk(p, &["init", "reserved", "rolithax.paper"]).status.success());
+}
+
+#[test]
+fn bench_defaults_to_five_runs() {
+    if std::env::var_os("ROLITHAX_SCHEMA_CLI").is_none() {
+        return;
+    }
+    let t = tempdir().unwrap();
+    let p = t.path();
+    success(p, &["init", "bench-panel", "example.bench-panel"]);
+    let report = success(
+        p,
+        &["bench", "bench-panel", "bench-panel/fixtures/logs.txt"],
+    );
+    assert_eq!(report["runs"], 5);
+    assert!(report["lines"].as_u64().unwrap() > 0);
+}

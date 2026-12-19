@@ -35,10 +35,13 @@ enum Cmd {
         #[arg(long,default_value_t=3,value_parser=clap::value_parser!(u8).range(2..=3))]
         sdk_version: u8,
     },
+    /// Show CLI/runtime versions, SDK range, log batch limit and YAML features
     Doctor,
+    /// Compatibility alias for `check --format json` (directory or ZIP)
     Validate {
         directory: PathBuf,
     },
+    /// Validate a project directory or ZIP with the native engine
     Check {
         target: PathBuf,
         #[arg(long,default_value="text",value_parser=["text","json"])]
@@ -64,7 +67,7 @@ enum Cmd {
     Bench {
         directory: PathBuf,
         logs: PathBuf,
-        #[arg(long,default_value_t=3,value_parser=clap::value_parser!(u8).range(1..=30))]
+        #[arg(long,default_value_t=5,value_parser=clap::value_parser!(u8).range(1..=30))]
         runs: u8,
     },
     Pack {

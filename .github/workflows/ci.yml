@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: ${{ vars.ROLITHAX_RUNTIME_REPOSITORY || 'WLudy1012/RolithaxLauncher' }}
-          ref: ${{ vars.ROLITHAX_RUNTIME_REF || 'abc94ca17eb1ed9d90e812c5dd73bfc1e8691a58' }}
+          ref: ${{ vars.ROLITHAX_RUNTIME_REF || 'ceb6cb2a5846e36c4a5d734f25e1c304860f17cd' }}
           path: .rolithax-runtime
           persist-credentials: false
       - uses: actions/setup-python@v6
@@ -45,12 +45,15 @@ jobs:
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
               env.write(f"ROLITHAX_SCHEMA_CLI={binary}\n")
               env.write(f"ROLITHAX_NATIVE_DIR={binary.parent}\n")
+      - name: Build Rust CLI
+        run: cargo build --locked --release
+      - name: Install Python test dependencies
+        run: python -m pip install -r requirements-dev.txt
       - name: Validate wrapper and both native engines
         run: python -m unittest discover -s tests -v
-      - name: Test and build Rust CLI
+      - name: Test Rust CLI and packaged templates
         run: |
           cargo test --locked
-          cargo build --locked --release
           cargo run --locked --release -- doctor
           cargo run --locked --release -- test templates/sdk3/yaml
           cargo run --locked --release -- test templates/sdk3/lua

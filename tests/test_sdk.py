@@ -80,6 +80,43 @@ class RepositoryTests(unittest.TestCase):
         for value in ("../escape", "/absolute", "a/../b", "a\\b", "a//b", "a/%2e%2e/b", "C:/file"):
             with self.subTest(path=value), self.assertRaises(sdk.SdkError):
                 sdk.safe_relative(value)
+        for value in ("assets/aux.png", "assets/CON.png", "a" * 513, "a\x7fb"):
+            with self.subTest(path=value), self.assertRaises(sdk.SdkError):
+                sdk.safe_relative(value)
+
+    def test_crlf_repository_fence_is_accepted(self):
+        value = repository()
+        text = fenced(value).replace("\n", "\r\n")
+        self.assertEqual(sdk.read_repository(text)[0], value)
+
+    def test_catalog_identity_version_and_package_size_match_cli(self):
+        long_id = modern_catalog()
+        long_id["plugins"][0]["id"] = "a" * 64 + "." + "b" * 32
+        with self.assertRaises(sdk.SdkError):
+            sdk.read_repository(v2_fence(long_id))
+        bad_version = modern_catalog()
+        bad_version["plugins"][0]["version"] = "1000000000.0.0"
+        with self.assertRaises(sdk.SdkError):
+            sdk.read_repository(v2_fence(bad_version))
+        bad_version = modern_catalog()
+        bad_version["plugins"][0]["version"] = "1.\u0661.0"
+        with self.assertRaises(sdk.SdkError):
+            sdk.read_repository(v2_fence(bad_version))
+        sdk1_lua = modern_catalog()
+        sdk1_lua["plugins"][0].update({"sdkVersion": 1, "engine": "lua"})
+        with self.assertRaises(sdk.SdkError):
+            sdk.read_repository(v2_fence(sdk1_lua))
+        zero_package = modern_catalog()
+        zero_package["plugins"][0].update({
+            "sdkVersion": 2,
+            "source": {"type": "package", "url": "https://example.org/panel.zip", "size": 0, "sha256": "0" * 64},
+        })
+        with self.assertRaises(sdk.SdkError):
+            sdk.read_repository(v2_fence(zero_package))
+        empty_name = repository()
+        empty_name["plugins"][0]["name"] = " "
+        with self.assertRaises(sdk.SdkError):
+            sdk.read_repository(fenced(empty_name))
 
     def test_reject_duplicate_file_entry(self):
         value = repository()
@@ -171,29 +208,62 @@ class NativeTests(unittest.TestCase):
             snapshot = sdk.replay(target, target / "fixtures/logs.txt", events=events)
             self.assertEqual(snapshot["values"], {"lifecycle": "1.2.3", "last": "completed"})
 
-    def test_v2_fetch_downloads_external_media_and_preserves_zip(self):
+    def test_fetch_and_commands_delegate_to_rust_cli(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(
+            sdk, "_invoke_sdk", return_value={"file": "out.zip", "size": 1, "sha256": "0" * 64}
+        ) as invoke:
+            result = sdk.fetch(
+                "https://example.org/README.md", "example.panel", Path(directory, "out.zip"),
+                asset_cache=Path(directory, "cache"),
+            )
+        args = invoke.call_args.args[0]
+        self.assertEqual(args[:3], ["fetch", "https://example.org/README.md", "example.panel"])
+        self.assertIn("--asset-cache", args)
+        self.assertEqual(result["file"], "out.zip")
+
+    def test_invalid_init_arguments_and_reserved_id_are_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaises(sdk.SdkError):
+                sdk.initialize(Path(directory, "bad-sdk"), "example.panel", "yaml", 4)
+            with self.assertRaises(sdk.SdkError):
+                sdk.initialize(Path(directory, "bad-engine"), "example.panel", "wasm", 3)
+            with self.assertRaises(sdk.SdkError):
+                sdk.initialize(Path(directory, "reserved"), "rolithax.paper", "yaml", 3)
+
+    def test_python_source_index_updates_and_checks_both_fences(self):
+        import re
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            project, output = root / "project", root / "output.zip"
-            sdk.initialize(project, "example.panel", "yaml")
-            manifest_file = project / "plugin.json"
-            manifest = sdk.read_json(manifest_file.read_text(encoding="utf-8"))
-            content = (project / "assets/icon.png").read_bytes()
-            manifest["assets"][0].pop("path")
-            manifest["assets"][0]["url"] = "https://example.org/external.png"
-            manifest_file.write_text(json.dumps(manifest), encoding="utf-8")
-            package = root / "original.zip"
-            sdk.pack(project, package)
-            original = package.read_bytes()
-            catalog = modern_catalog()
-            entry = catalog["plugins"][0]
-            entry.update({key: manifest[key] for key in ("name", "description", "authors", "license", "homepage")})
-            entry["icon"] = {key: manifest["assets"][0][key] for key in ("mediaType", "size", "sha256", "url")}
-            entry["source"] = {"type": "package", "url": "https://example.org/plugin.zip", **sdk.digest(original)}
-            with patch.object(sdk, "download", side_effect=[v2_fence(catalog).encode(), original, content]):
-                result = sdk.fetch("https://example.org/README.md", "example.panel", output)
-            self.assertEqual(output.read_bytes(), original)
-            self.assertEqual((Path(result["assetCache"]) / sdk.digest(content)["sha256"]).read_bytes(), content)
+            sdk.initialize(root / "panel", "example.panel", "yaml", 2)
+            icon = (Path(sdk.__file__).resolve().parent / "templates/sdk3/yaml/assets/icon.png").read_bytes()
+            (root / "icon.png").write_bytes(icon)
+            stale = [{"path": name, "sha256": "0" * 64, "size": 0} for name in ("plugin.json", "rules.yaml", "ui.xml")]
+            icon_meta = {"path": "icon.png", "mediaType": "image/png", **sdk.digest(icon)}
+            v1 = {"schemaVersion": 1, "id": "example.source", "name": "Legacy", "plugins": [{
+                "id": "example.panel", "version": "1.0.0", "name": "Panel", "description": "Example",
+                "engine": "yaml", "source": {"type": "files", "path": "panel", "files": stale}}]}
+            v2 = {"schemaVersion": 2, "id": "example.source", "name": "Modern", "description": "Example",
+                  "homepage": "https://example.org", "authors": ["Example"], "icon": icon_meta, "plugins": [{
+                      "id": "example.panel", "version": "1.0.0", "sdkVersion": 2, "engine": "yaml",
+                      "name": "Panel", "description": "Example", "license": "MIT", "homepage": "https://example.org",
+                      "authors": ["Example"], "icon": icon_meta,
+                      "source": {"type": "files", "path": "panel", "files": stale}}]}
+            readme = ("# Example\n\n```rolithax-schema-repository-v2\n" + json.dumps(v2) +
+                      "\n```\n\n```rolithax-schema-repository\n" + json.dumps(v1) + "\n```\n")
+            (root / "README.md").write_text(readme, encoding="utf-8")
+            sdk.source_index(root)
+            updated = (root / "README.md").read_text(encoding="utf-8")
+            for fence in ("rolithax-schema-repository", "rolithax-schema-repository-v2"):
+                body = re.search(rf"```{fence}\n(.*?)\n```", updated, re.S).group(1)
+                document = json.loads(body)
+                self.assertNotEqual(document["plugins"][0]["source"]["files"][0]["sha256"], "0" * 64)
+                self.assertEqual(document["plugins"][0]["source"]["files"][0]["sha256"], sdk.digest((root / "panel/plugin.json").read_bytes())["sha256"])
+            sdk.source_index(root, check=True)
+            (root / "panel/rules.yaml").write_text((root / "panel/rules.yaml").read_text(encoding="utf-8") + "\n", encoding="utf-8")
+            with self.assertRaises(sdk.SdkError):
+                sdk.source_index(root, check=True)
+            sdk.source_index(root)
+            sdk.source_index(root, check=True)
 
 
 if __name__ == "__main__":

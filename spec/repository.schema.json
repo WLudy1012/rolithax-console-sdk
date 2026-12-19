@@ -1,6 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Rolithax Schema repository catalogs",
+  "description": "结构提示（非完整校验器）。完整规则以 spec/repository.md 与 SDK/原生校验为准；files 必含三个定义文件、SDK 版本对应的预算、唯一性与路径规则由 CLI 校验。",
   "$defs": {
     "digest": {
       "type": "string",
@@ -80,7 +81,9 @@
               "$ref": "#/$defs/digest"
             },
             "size": {
-              "$ref": "#/$defs/size"
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 524288
             }
           }
         }
@@ -98,16 +101,25 @@
       ],
       "properties": {
         "id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 96,
+          "pattern": "^[a-z][a-z0-9-]{0,63}(\\.[a-z][a-z0-9-]{0,63})+$"
         },
         "version": {
-          "type": "string"
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]{0,8})(\\.(0|[1-9][0-9]{0,8})){2}$"
         },
         "name": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "pattern": "\\S"
         },
         "description": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "pattern": "\\S"
         },
         "engine": {
           "enum": [
@@ -218,7 +230,8 @@
         "path": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 512
+          "maxLength": 512,
+          "pattern": "^(plugin\\.json|ui\\.xml|rules\\.yaml|assets/.+)$"
         },
         "size": {
           "type": "integer",
@@ -255,7 +268,30 @@
               "maxItems": 67,
               "items": {
                 "$ref": "#/$defs/assetFileV2"
-              }
+              },
+              "allOf": [
+                {
+                  "contains": {
+                    "type": "object",
+                    "required": ["path"],
+                    "properties": {"path": {"const": "plugin.json"}}
+                  }
+                },
+                {
+                  "contains": {
+                    "type": "object",
+                    "required": ["path"],
+                    "properties": {"path": {"const": "ui.xml"}}
+                  }
+                },
+                {
+                  "contains": {
+                    "type": "object",
+                    "required": ["path"],
+                    "properties": {"path": {"const": "rules.yaml"}}
+                  }
+                }
+              ]
             }
           }
         },
@@ -308,12 +344,14 @@
         "name": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 512
+          "maxLength": 512,
+          "pattern": "\\S"
         },
         "description": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 512
+          "maxLength": 512,
+          "pattern": "\\S"
         },
         "authors": {
           "type": "array",
@@ -322,22 +360,26 @@
           "items": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 128
+            "maxLength": 128,
+            "pattern": "\\S"
           }
         },
         "homepage": {
           "type": "string",
-          "maxLength": 2048,
-          "pattern": "^https://"
+          "maxLength": 512,
+          "pattern": "^https://[^\\s\\\\#]+$"
         },
         "icon": {
           "$ref": "#/$defs/iconV2"
         },
         "id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 96,
+          "pattern": "^[a-z][a-z0-9-]{0,63}(\\.[a-z][a-z0-9-]{0,63})+$"
         },
         "version": {
-          "type": "string"
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]{0,8})(\\.(0|[1-9][0-9]{0,8})){2}$"
         },
         "sdkVersion": {
           "enum": [
@@ -355,7 +397,8 @@
         "license": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 512
+          "maxLength": 512,
+          "pattern": "\\S"
         },
         "source": {
           "$ref": "#/$defs/sourceV2"
@@ -389,6 +432,63 @@
               }
             }
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "sdkVersion": {
+                "const": 3
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "source": {
+                "properties": {
+                  "files": {
+                    "maxItems": 67
+                  },
+                  "size": {
+                    "maximum": 134217728
+                  }
+                }
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "source": {
+                "properties": {
+                  "files": {
+                    "maxItems": 3
+                  },
+                  "size": {
+                    "maximum": 524288
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "source": {
+                "properties": {
+                  "type": {
+                    "const": "files"
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "engine": {
+                "const": "yaml"
+              }
+            }
+          }
         }
       ]
     },
@@ -408,12 +508,14 @@
         "name": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 512
+          "maxLength": 512,
+          "pattern": "\\S"
         },
         "description": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 512
+          "maxLength": 512,
+          "pattern": "\\S"
         },
         "authors": {
           "type": "array",
@@ -422,13 +524,14 @@
           "items": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 128
+            "maxLength": 128,
+            "pattern": "\\S"
           }
         },
         "homepage": {
           "type": "string",
-          "maxLength": 2048,
-          "pattern": "^https://"
+          "maxLength": 512,
+          "pattern": "^https://[^\\s\\\\#]+$"
         },
         "icon": {
           "$ref": "#/$defs/iconV2"
@@ -438,7 +541,8 @@
         },
         "id": {
           "type": "string",
-          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$"
+          "maxLength": 96,
+          "pattern": "^[a-z][a-z0-9-]{0,63}(\\.[a-z][a-z0-9-]{0,63})+$"
         },
         "plugins": {
           "type": "array",
@@ -466,14 +570,18 @@
         },
         "id": {
           "type": "string",
-          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$"
+          "maxLength": 96,
+          "pattern": "^[a-z][a-z0-9-]{0,63}(\\.[a-z][a-z0-9-]{0,63})+$"
         },
         "name": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "maxLength": 512,
+          "pattern": "\\S"
         },
         "description": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 512
         },
         "plugins": {
           "type": "array",

@@ -40,6 +40,7 @@ pub fn checksum(bytes: &[u8]) -> String {
 pub fn safe(path: &str) -> Result<()> {
     ensure!(
         !path.is_empty()
+            && path.len() <= 512
             && !path
                 .chars()
                 .any(|c| c.is_control() || "\\:%?#<>|*\"".contains(c)),
@@ -164,6 +165,14 @@ impl Package {
         let manifest = get("plugin.json", 16384)?;
         let raw = text(&manifest)?.to_owned();
         let m: Value = crate::parse(raw.as_bytes())?;
+        ensure!(
+            m["id"] != "rolithax.paper",
+            "Reserved built-in plugin ID: rolithax.paper"
+        );
+        ensure!(
+            !(m["sdkVersion"] == 1 && manifest.len() > 8192),
+            "SDK 1 manifest exceeds 8192 bytes"
+        );
         let mut source = json!({"manifest":raw,"lua":"","rules":""});
         files.insert("plugin.json".into(), manifest);
         let lua = m["engine"] == "lua";
@@ -289,7 +298,7 @@ pub fn init(p: &Path, id: &str, engine: &str, sdk: u8) -> Result<Value> {
     static TEMPLATES: include_dir::Dir<'_> =
         include_dir::include_dir!("$CARGO_MANIFEST_DIR/templates");
     ensure!(
-        crate::catalog::valid_id(id) && id.len() <= 96,
+        crate::catalog::valid_id(id) && id != "rolithax.paper",
         "Invalid namespaced id"
     );
     ensure!(
