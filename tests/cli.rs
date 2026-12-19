@@ -105,6 +105,12 @@ fn fixtures_packages_and_atomic_failure() {
         serde_json::from_slice::<Value>(&err.stdout).unwrap()["ok"],
         json!(false)
     );
+    let err = sdk(p, &["validate", "bad.zip"]);
+    assert!(!err.status.success());
+    assert_eq!(
+        serde_json::from_slice::<Value>(&err.stdout).unwrap()["ok"],
+        json!(false)
+    );
 }
 
 #[test]
@@ -162,6 +168,10 @@ fn source_index_updates_hashes_and_rejects_ambiguous_or_unsafe_sources() {
     success(root, &["source-index", ".", "--check"]);
     write(&fence(&catalog).repeat(2));
     assert!(!sdk(root, &["source-index", "."]).status.success());
+    catalog["plugins"][0]["readme"] = "../../escape".into();
+    write(&fence(&catalog));
+    assert!(!sdk(root, &["source-index", "."]).status.success());
+    catalog["plugins"][0].as_object_mut().unwrap().remove("readme");
     catalog["plugins"][0]["source"]["path"] = "../escape".into();
     write(&fence(&catalog));
     assert!(!sdk(root, &["source-index", "."]).status.success());

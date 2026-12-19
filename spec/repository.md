@@ -15,7 +15,7 @@ README 最多 256 KiB，可同时包含：
 - 插件 `version` 与 `plugin.json` 相同：恰好三段 `0|[1-9][0-9]{0,8}`。
 - 同一目录内插件 `id` 不重复；一份目录最多 256 个插件。
 - JSON 不允许重复键；所有字符串为 UTF-8，`name`/`description` 等元数据非空白且 ≤512 B。
-- `readme` 是可选、相对 README 所在目录的路径，仅供展示；客户端不执行仓库内代码或 Git hooks。
+- `readme` 是可选、相对 README 所在目录的安全路径（≤512 B，遵循下方通用路径规则），仅供展示；客户端不执行仓库内代码或 Git hooks。
 
 ## V1 目录
 
@@ -69,7 +69,7 @@ V2 根字段：`schemaVersion: 2`，必填 `id`、`name`、`description`、`auth
 | 插件版本 | `files`（仅 YAML） | `package` |
 | --- | --- | --- |
 | SDK 1/2 | **恰好**三项：`plugin.json`、`ui.xml`、`rules.yaml`；不得有 `assets/` | YAML 或 Lua；ZIP 与未压缩总量均 ≤512 KiB |
-| SDK 3 | 三项定义文件 + 清单中所有 `path` 资产的 `assets/...` 路径；最多 67 项；外链 `url` 资产不列入 | YAML 或 Lua；未压缩总量 ≤128 MiB、ZIP ≤128 MiB；安装时 ZIP + 外链资产合计 ≤128 MiB；ZIP 中可含 `assets/` |
+| SDK 3 | 三项定义文件 + 清单中所有 `path` 资产的 `assets/...` 路径；最多 67 项；外链 `url` 资产不列入 | YAML 或 Lua；定义 + 全部声明资产（含外链 `size`）≤128 MiB；ZIP ≤128 MiB；安装时 ZIP + 外链资产 ≤128 MiB；ZIP 中可含 `assets/` |
 
 通用路径规则：
 

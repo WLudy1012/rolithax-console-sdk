@@ -228,10 +228,10 @@ fn run(cli: Cli) -> Result<Value> {
 }
 fn main() {
     let cli = Cli::parse();
-    let check = if let Cmd::Check { format, .. } = &cli.command {
-        Some(format.clone())
-    } else {
-        None
+    let check = match &cli.command {
+        Cmd::Check { format, .. } => Some(format.clone()),
+        Cmd::Validate { .. } => Some("json".to_string()),
+        _ => None,
     };
     match run(cli) {
         Ok(v) if check.as_deref() == Some("text") => println!(

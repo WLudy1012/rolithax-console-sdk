@@ -84,6 +84,13 @@ fn detail(v: &Value, plugin: bool) -> Result<()> {
     }
     Ok(())
 }
+fn readme_path(v: &Value) -> Result<()> {
+    if let Some(value) = v.get("readme") {
+        let path = value.as_str().context("Expected string readme")?;
+        safe(path)?;
+    }
+    Ok(())
+}
 struct Catalog {
     value: Value,
     span: Range<usize>,
@@ -117,6 +124,7 @@ fn catalogs(s: &str, prefer_current: bool) -> Result<Vec<Catalog>> {
 
 fn read_catalog(body: &str, span: Range<usize>, modern: bool) -> Result<Catalog> {
     let v = parse(body.as_bytes())?;
+    readme_path(&v)?;
     let release_name = field(&v, "name")?;
     ensure!(
         v["schemaVersion"] == if modern { 2 } else { 1 }
@@ -132,6 +140,7 @@ fn read_catalog(body: &str, span: Range<usize>, modern: bool) -> Result<Catalog>
     ensure!(items.len() <= 256, "Too many plugins");
     let mut ids = BTreeSet::new();
     for p in items {
+        readme_path(p)?;
         let id = field(p, "id")?;
         ensure!(
             ids.insert(id) && valid_id(id),

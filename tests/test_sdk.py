@@ -119,6 +119,14 @@ class RepositoryTests(unittest.TestCase):
         empty_name["plugins"][0]["name"] = " "
         with self.assertRaises(sdk.SdkError):
             sdk.read_repository(fenced(empty_name))
+        bad_readme = repository()
+        bad_readme["plugins"][0]["readme"] = "../../escape"
+        with self.assertRaises(sdk.SdkError):
+            sdk.read_repository(fenced(bad_readme))
+        bad_root_readme = modern_catalog()
+        bad_root_readme["readme"] = "../../escape"
+        with self.assertRaises(sdk.SdkError):
+            sdk.read_repository(v2_fence(bad_root_readme))
 
     def test_reject_duplicate_file_entry(self):
         value = repository()

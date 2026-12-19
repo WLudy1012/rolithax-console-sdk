@@ -33,7 +33,7 @@
 | 命令 `boolean` 校验 | — | — | ✓ |
 | Lua 引擎、`on_log` | — | ✓ | ✓ |
 | Lua `on_preflight` / `on_action` | — | — | ✓ |
-| 包体预算（定义 + 包内资产） | 512 KiB | 512 KiB | 128 MiB |
+| 包体预算（定义 + 全部声明资产，含外链 `size`） | 512 KiB | 512 KiB | 128 MiB |
 
 ## plugin.json
 
@@ -107,9 +107,12 @@ SDK 3 元数据：
 
 | 捕获 | 版本 | 结果 |
 | --- | --- | --- |
-| `text` | 1+ | prefix 与 suffix 之间的文本（空白处理见原生实现） |
-| `player` / `player-event` | 1+ | 匹配段/整行中的 Java 玩家名（1–16 位 `A-Za-z0-9_`）；非法则不更新 |
-| `players` / `online` / `online-summary` | 1+ | 解析 `There are N of a max of M players online: ...`；`online` 得换行分隔名单，`online-summary` 得 `N 人在线` |
+| `text` | 1+ | prefix 与 suffix 之间的文本；超过 512 B 时按 UTF-8 边界截断 |
+| `player` | 1+ | 匹配段（prefix/suffix 中间）必须是完整 Java 玩家名（1–16 位 `A-Za-z0-9_`）；非法则不更新 |
+| `player-event` | 1+ | 匹配段是合法玩家名时返回**整行**（供进出记录）；非法则不更新 |
+| `players` | 1+ | 匹配段必须是 `, ` 分隔的玩家名单（最多 64 个）；各名均须合法，结果为换行分隔名单 |
+| `online` | 1+ | 必须匹配 `There are N of a max of M players online: ?<名单>`（N≤2 位、M≤9 位）；N 与名单人数一致，结果为换行分隔名单 |
+| `online-summary` | 1+ | 同 `online` 的匹配，但结果为 `N 人在线` |
 | `number` | 2+ | 匹配段中首个可带负号/小数的十进制数，最多 32 B；保留原样字符串 |
 | `percent` | 2+ | 同上，但数字后必须紧跟 `%` |
 | `boolean` | 3+ | prefix/suffix 之间去首尾空白的完整值，**区分大小写**：`true/on/yes` → `"true"`，`false/off/no` → `"false"`；其他值不更新 |
@@ -181,7 +184,7 @@ return {
 
 - `mediaType`：`image/png`、`image/jpeg`、`image/webp`（单项 ≤8 MiB）或 `video/mp4`（≤64 MiB）；总大小 ≤128 MiB；`size` ≥1。
 - `sha256`：64 位小写十六进制；`icon` 必须指向一个图片资产。
-- `path`：必须以 `assets/` 开头、相对包根的安全路径（≤512 B；禁止 `\\ : % ? # < > | * "`、绝对路径、`.`/`..`、空段或 Windows 保留名；`id` 与 `path` 均不能重复）。文件会进入 ZIP。
+- `path`：必须以 `assets/` 开头、相对包根的安全路径（≤512 B；禁止 `\\ : % ? # < > | * "`、绝对路径、`.`/`..`、空段或 Windows 保留名；`id` 与 `path` 均不能重复；SDK/CLI 对 `path` 做大小写不敏感去重，比原生引擎更严格）。文件会进入 ZIP。
 - `url`：无凭据、无 fragment、无空白的 HTTPS 地址，≤2048 B；不进入 ZIP，安装时另行下载并校验摘要、大小与媒体签名。
 - 包预算：SDK 3 的定义文件 + 全部声明资产（含外链的 `size`）合计 ≤128 MiB；生成 ZIP ≤128 MiB；安装时 ZIP + 外链资产下载合计 ≤128 MiB。旧 SDK 1/2 的 ZIP 与未压缩总量 ≤512 KiB。
 

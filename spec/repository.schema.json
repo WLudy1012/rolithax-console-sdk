@@ -128,7 +128,9 @@
           ]
         },
         "readme": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
         },
         "compatibility": {
           "type": "object"
@@ -550,6 +552,11 @@
           "items": {
             "$ref": "#/$defs/pluginV2"
           }
+        },
+        "readme": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
         }
       }
     }
@@ -581,6 +588,11 @@
         },
         "description": {
           "type": "string",
+          "maxLength": 512
+        },
+        "readme": {
+          "type": "string",
+          "minLength": 1,
           "maxLength": 512
         },
         "plugins": {
