@@ -403,6 +403,8 @@ def read_catalog(match, version):
     document = read_json(match.group(1))
     if not isinstance(document, dict) or type(document.get("schemaVersion")) is not int or document["schemaVersion"] != version:
         raise SdkError(f"Repository schemaVersion must be {version}")
+    if "readme" in document:
+        safe_relative(document["readme"])
     catalog_name = document.get("name")
     if not valid_namespaced_id(document.get("id")) or not isinstance(catalog_name, str) or not catalog_name.strip() or len(catalog_name.encode("utf-8")) > 512:
         raise SdkError("Repository requires a namespaced id and name")
@@ -415,6 +417,8 @@ def read_catalog(match, version):
     for item in plugins:
         if not isinstance(item, dict):
             raise SdkError("Repository plugin must be an object")
+        if "readme" in item:
+            safe_relative(item["readme"])
         for key in ("id", "version", "name", "description", "engine", "source"):
             if key not in item:
                 raise SdkError(f"Repository plugin missing {key}")
