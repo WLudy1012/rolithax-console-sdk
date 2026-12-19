@@ -79,11 +79,11 @@ def sdk_binary(explicit=None):
     candidate = explicit or os.environ.get("ROLITHAX_SDK_CLI")
     if not candidate:
         for path in (
-            root / "bin" / ("rolithax-schema-sdk" + suffix),
             root / "target" / "release" / ("rolithax-schema-sdk" + suffix),
             root / "target" / "debug" / ("rolithax-schema-sdk" + suffix),
+            root / "bin" / ("rolithax-schema-sdk" + suffix),
         ):
-            if path.is_file():
+            if path.is_file() and os.access(path, os.X_OK):
                 return str(path)
         candidate = shutil.which("rolithax-schema-sdk")
     if candidate:
