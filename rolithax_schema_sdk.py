@@ -58,8 +58,10 @@ def read_json(text: str):
                 raise SdkError(f"Duplicate JSON key: {key}")
             value[key] = item
         return value
+    def reject_constant(value):
+        raise SdkError(f"Invalid JSON constant: {value}")
     try:
-        return json.loads(text, object_pairs_hook=unique)
+        return json.loads(text, object_pairs_hook=unique, parse_constant=reject_constant)
     except (ValueError, TypeError) as error:
         raise SdkError(f"Invalid JSON: {error}") from error
 

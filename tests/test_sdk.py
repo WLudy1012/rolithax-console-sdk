@@ -69,6 +69,8 @@ class RepositoryTests(unittest.TestCase):
     def test_duplicate_json_key_rejected(self):
         with self.assertRaises(sdk.SdkError):
             sdk.read_json('{"engine":"yaml","engine":"lua"}')
+        with self.assertRaises(sdk.SdkError):
+            sdk.read_json('{"ratio":NaN}')
 
     def test_lua_requires_archive(self):
         value = repository()
