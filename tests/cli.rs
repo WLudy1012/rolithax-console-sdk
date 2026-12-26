@@ -171,7 +171,10 @@ fn source_index_updates_hashes_and_rejects_ambiguous_or_unsafe_sources() {
     catalog["plugins"][0]["readme"] = "../../escape".into();
     write(&fence(&catalog));
     assert!(!sdk(root, &["source-index", "."]).status.success());
-    catalog["plugins"][0].as_object_mut().unwrap().remove("readme");
+    catalog["plugins"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("readme");
     catalog["plugins"][0]["source"]["path"] = "../escape".into();
     write(&fence(&catalog));
     assert!(!sdk(root, &["source-index", "."]).status.success());
@@ -217,15 +220,18 @@ fn sdk1_manifest_limits_and_reserved_id_are_enforced() {
     let p = t.path();
     let legacy = p.join("legacy");
     fs::create_dir_all(&legacy).unwrap();
-    let manifest =
-        r#"{"id":"example.legacy","version":"1.0.0","sdkVersion":1,"server":"paper"}"#;
+    let manifest = r#"{"id":"example.legacy","version":"1.0.0","sdkVersion":1,"server":"paper"}"#;
     fs::write(legacy.join("plugin.json"), manifest).unwrap();
     fs::write(
         legacy.join("ui.xml"),
         r#"<panel title="Legacy"><status id="state" label="状态" field="state"/></panel>"#,
     )
     .unwrap();
-    fs::write(legacy.join("rules.yaml"), "initial:\n  state: \"waiting\"\n").unwrap();
+    fs::write(
+        legacy.join("rules.yaml"),
+        "initial:\n  state: \"waiting\"\n",
+    )
+    .unwrap();
     assert!(sdk(p, &["check", "legacy"]).status.success());
 
     fs::write(
@@ -245,7 +251,9 @@ fn sdk1_manifest_limits_and_reserved_id_are_enforced() {
     let err = sdk(p, &["check", "legacy", "--format", "json"]);
     assert!(!err.status.success());
     assert!(String::from_utf8_lossy(&err.stdout).contains("Reserved"));
-    assert!(!sdk(p, &["init", "reserved", "rolithax.paper"]).status.success());
+    assert!(!sdk(p, &["init", "reserved", "rolithax.paper"])
+        .status
+        .success());
 }
 
 #[test]
@@ -262,4 +270,35 @@ fn bench_defaults_to_five_runs() {
     );
     assert_eq!(report["runs"], 5);
     assert!(report["lines"].as_u64().unwrap() > 0);
+}
+
+#[test]
+fn packing_never_replaces_its_source_or_fixtures() {
+    if std::env::var_os("ROLITHAX_SCHEMA_CLI").is_none() {
+        return;
+    }
+    let t = tempdir().unwrap();
+    let p = t.path();
+    success(p, &["init", "panel", "example.panel"]);
+    for name in [
+        "panel/plugin.json",
+        "panel/ui.xml",
+        "panel/rules.yaml",
+        "panel/assets/icon.png",
+        "panel/fixtures/logs.txt",
+        "panel/assets/../ui.xml",
+    ] {
+        let path = p.join(name);
+        let before = fs::read(&path).unwrap();
+        let failure = sdk(p, &["pack", "panel", name]);
+        assert!(!failure.status.success(), "{name}");
+        assert!(String::from_utf8_lossy(&failure.stderr).contains("overwrite"));
+        assert_eq!(before, fs::read(path).unwrap());
+    }
+    let dest = "panel/dist/plugin.zip";
+    let first = success(p, &["pack", "panel", dest]);
+    assert_eq!(first, success(p, &["pack", "panel", dest]));
+    let before = fs::read(p.join(dest)).unwrap();
+    assert!(!sdk(p, &["pack", dest, dest]).status.success());
+    assert_eq!(before, fs::read(p.join(dest)).unwrap());
 }

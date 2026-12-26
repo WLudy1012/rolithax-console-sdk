@@ -274,6 +274,29 @@ impl Package {
         );
         Ok(pack)
     }
+    pub fn check_output(&self, source: &Path, output: &Path) -> Result<()> {
+        if let Some(parent) = output.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        if !output.try_exists()? {
+            return Ok(());
+        }
+        let target = output.canonicalize()?;
+        let root = source.canonicalize()?;
+        ensure!(target != root, "Output would overwrite the input package");
+        if let Ok(path) = target.strip_prefix(&root) {
+            let protected = path.starts_with("fixtures")
+                || path.starts_with("assets")
+                || self.files.keys().any(|name| path == Path::new(name));
+            ensure!(
+                !protected,
+                "Output would overwrite a project input: {}",
+                path.display()
+            );
+        }
+        Ok(())
+    }
+
     pub fn zip(&self) -> Result<Vec<u8>> {
         let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
         for (name, data) in &self.files {

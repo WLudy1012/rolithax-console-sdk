@@ -191,14 +191,13 @@ fn run(cli: Cli) -> Result<Value> {
             runs,
         } => {
             let p = Package::open(&directory)?;
-            let bytes = package::file(&logs, 16 << 20)?;
+            let bytes = package::file(&logs, engine::MAX_FIXTURE_BYTES)?;
             let count = bytes.iter().filter(|&&b| b == b'\n').count()
                 + usize::from(!bytes.is_empty() && !bytes.ends_with(b"\n"));
-            drop(bytes);
             let mut times = Vec::new();
             for _ in 0..runs {
                 let start = Instant::now();
-                e.replay(&p, &logs, None, None)?;
+                e.replay_reader(&p, bytes.as_slice(), None, None)?;
                 times.push(start.elapsed().as_secs_f64());
             }
             times.sort_by(f64::total_cmp);
@@ -210,6 +209,7 @@ fn run(cli: Cli) -> Result<Value> {
         }
         Cmd::Pack { directory, output } => {
             let p = Package::open(&directory)?;
+            p.check_output(&directory, &output)?;
             let meta = e.inspect(&p)?;
             let b = p.zip()?;
             atomic(&output, &b)?;

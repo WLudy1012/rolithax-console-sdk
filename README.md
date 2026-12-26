@@ -46,8 +46,8 @@ rolithax-schema-sdk doctor
 | `replay DIR LOG [EXPECTED] [--events FILE]` | 回放日志及有序宿主事件，可断言最终字段值 |
 | `test DIR` | 运行 `fixtures` 下的日志样本、`actions.json` 与一级子目录用例 |
 | `test-actions TARGET [CASES.json]` | 断言授权、参数约束、确切命令与宿主意图；默认 `fixtures/actions.json` |
-| `bench DIR LOG [--runs N]` | 重复回放并输出中位耗时与每秒行数（`N` 默认 5，1–30） |
-| `pack DIR OUTPUT.zip` | 原生校验后生成确定性 ZIP，输出 `id/version/file/size/sha256` |
+| `bench DIR LOG [--runs N]` | 只读一次日志，再从内存重复回放，输出中位耗时与每秒行数（`N` 默认 5，1–30） |
+| `pack DIR OUTPUT.zip` | 原生校验后生成确定性 ZIP，输出 `id/version/file/size/sha256`。可替换上次生成的 ZIP，禁止覆盖输入包、项目源码、素材和测试样本 |
 | `source-index ROOT [--check]` | 校验并更新 README 中**所有** V1/V2 围栏的图标、文件摘要和大小 |
 | `fetch REPOSITORY_URL ID OUTPUT.zip [--asset-cache DIR]` | 从 GitHub/GitLab/HTTPS README 校验并下载完整插件与外链媒体 |
 

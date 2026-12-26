@@ -8,6 +8,8 @@ use std::{
     process::{Child, ChildStdin, ChildStdout, Command, Stdio},
 };
 
+pub const MAX_FIXTURE_BYTES: u64 = 16 << 20;
+
 pub struct Engine {
     child: Child,
     input: BufWriter<ChildStdin>,
@@ -100,6 +102,23 @@ impl Engine {
         expected: Option<&Path>,
         events: Option<&Path>,
     ) -> Result<Value> {
+        let fp = fs::File::open(logs).with_context(|| logs.display().to_string())?;
+        let meta = fp.metadata()?;
+        ensure!(
+            meta.is_file() && meta.len() <= MAX_FIXTURE_BYTES,
+            "Expected a log file of at most 16 MiB"
+        );
+        let reader = BufReader::new(fp.take(MAX_FIXTURE_BYTES + 1));
+        self.replay_reader(p, reader, expected, events)
+    }
+
+    pub fn replay_reader(
+        &mut self,
+        p: &Package,
+        mut reader: impl BufRead,
+        expected: Option<&Path>,
+        events: Option<&Path>,
+    ) -> Result<Value> {
         if self.used {
             self.call(json!({"op":"reset"}))?;
         }
@@ -107,10 +126,6 @@ impl Engine {
         let rev = self.call(json!({"op":"reload","source":p.source,"allowedCommands":[]}))?
             ["packageRevision"]
             .clone();
-        let cap = 16 << 20;
-        let fp = fs::File::open(logs)?;
-        ensure!(fp.metadata()?.len() <= cap, "Fixture exceeds 16 MiB");
-        let mut reader = BufReader::new(fp.take(cap + 1));
         let mut lines = Vec::with_capacity(128);
         let (mut total, mut bytes, mut count) = (0, 0, 0);
         let mut raw = String::new();
@@ -122,7 +137,10 @@ impl Engine {
             }
             total += n as u64;
             count += 1;
-            ensure!(count <= 100000 && total <= cap, "Fixture limit exceeded");
+            ensure!(
+                count <= 100000 && total <= MAX_FIXTURE_BYTES,
+                "Fixture limit exceeded"
+            );
             let line = raw.trim_end_matches(['\r', '\n']);
             let line = if count == 1 {
                 line.trim_start_matches('\u{feff}')
